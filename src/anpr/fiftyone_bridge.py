@@ -138,27 +138,49 @@ def add_prediction_results(
             Path(sample.filepath).name,
             [],
         )
+        best_prediction = max(
+            prediction_items,
+            key=lambda prediction: character_accuracy(
+                expected,
+                "" if prediction.get("text") is None else str(prediction["text"]),
+            ),
+            default=None,
+        )
         detections = []
-        is_exact = False
-        confidence = 0.0
+        text = (
+            ""
+            if best_prediction is None or best_prediction.get("text") is None
+            else str(best_prediction["text"])
+        )
+        confidence = (
+            float(best_prediction.get("confidence", 0.0))
+            if best_prediction is not None
+            else 0.0
+        )
+        layout = (
+            str(best_prediction.get("layout", sample.layout))
+            if best_prediction is not None
+            else str(sample.layout)
+        )
+        score = character_accuracy(expected, text) if best_prediction else 0.0
+        is_exact = bool(
+            best_prediction and normalize_plate(expected) == normalize_plate(text)
+        )
+        character_scores.append(score)
+        exact_count += int(is_exact)
+        sample["ocr_text"] = text
+        sample["ocr_confidence"] = confidence
+        sample["ocr_exact_match"] = is_exact
+        sample["character_accuracy"] = score
+        sample[layout + "_ocr_match"] = is_exact
 
         for prediction in prediction_items:
-            text = str(prediction.get("text", ""))
-            confidence = float(prediction.get("confidence", 0.0))
-            layout = str(prediction.get("layout", sample.layout))
-            score = character_accuracy(expected, text)
-            is_exact = normalize_plate(expected) == normalize_plate(text)
-            character_scores.append(score)
-            exact_count += int(is_exact)
-
-            sample["ocr_text"] = text
-            sample["ocr_confidence"] = confidence
-            sample["ocr_exact_match"] = is_exact
-            sample["character_accuracy"] = score
-            sample[layout + "_ocr_match"] = is_exact
-
             box = prediction.get("box")
             if box is not None:
+                prediction_text = (
+                    "" if prediction.get("text") is None else str(prediction["text"])
+                )
+                prediction_confidence = float(prediction.get("confidence", 0.0))
                 x1, y1, x2, y2 = map(float, box)
                 width = sample.metadata.width
                 height = sample.metadata.height
@@ -171,9 +193,11 @@ def add_prediction_results(
                             max(0.0, (x2 - x1) / width),
                             max(0.0, (y2 - y1) / height),
                         ],
-                        confidence=float(prediction.get("detection_score", confidence)),
-                        ocr_text=text,
-                        ocr_confidence=confidence,
+                        confidence=float(
+                            prediction.get("detection_score", prediction_confidence)
+                        ),
+                        ocr_text=prediction_text,
+                        ocr_confidence=prediction_confidence,
                     )
                 )
 

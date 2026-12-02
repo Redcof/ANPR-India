@@ -37,6 +37,9 @@ Important limitations:
 
 - The XML files contain plate boxes, not vehicle boxes. Vehicle detection therefore
   requires a separate vehicle dataset or generated weak labels.
+- The current XML parser and split manifests retain one plate annotation per image.
+  The evaluator's matcher supports multiple ground-truth records for an image, but
+  multi-object XML annotations are not yet represented in the generated manifests.
 - Layout is not labelled. `two_line` is a conservative aspect-ratio proxy
   (`width / height < 2.0`) and must be replaced with real labels for reliable work.
 - Plate strings include typo-like values and duplicate OCR noise.
@@ -263,31 +266,55 @@ mlflow ui --backend-store-uri sqlite:///mlflow.db
 
 ## Evaluation
 
-Report these metrics separately:
+The OCR evaluator uses every test-manifest annotation as its denominator, so
+missed detections and blank OCR outputs count as errors rather than disappearing
+from the score. It reports exact and raw exact match, positional character
+accuracy, CER, missed detections, no-reads, unmatched predictions, and per-layout
+metrics. Prediction boxes are associated one-to-one with ground truth using IoU;
+predictions without boxes fall back to best text-similarity matching.
 
-- Detection precision and recall at plate IoU thresholds of 0.50 and 0.75.
-- Mean Average Precision at `0.50:0.95`.
-- Exact plate-match accuracy after removing spaces and punctuation.
-- Character accuracy and character error rate.
-- OCR accuracy split by one-line and two-line plate layouts.
-- Latency, throughput, and GPU memory on the Orin NX.
-
-The OCR evaluator consumes a JSON prediction list:
+The evaluator consumes a JSON prediction list. `box` uses pixel coordinates in
+`[x1, y1, x2, y2]` order. Optional inference metadata and timing fields are
+carried into the report and MLflow:
 
 ```json
-[{"image": "image.jpg", "text": "MH12AB1234", "layout": "one_line"}]
+[
+  {
+    "image": "image.jpg",
+    "text": "MH12AB1234",
+    "raw_text": "mh 12 ab 1234",
+    "validated_text": "MH12AB1234",
+    "box": [10, 20, 180, 60],
+    "confidence": 0.92,
+    "detection_score": 0.97,
+    "preprocess_ms": 1.2,
+    "detector_ms": 8.3,
+    "ocr_ms": 15.4,
+    "total_ms": 24.9,
+    "model_version": "plate-model-v1",
+    "engine_version": "TensorRT-10"
+  }
+]
 ```
 
 ```bash
 python3 scripts/evaluate.py \
   --data-dir data \
   --predictions reports/predictions.json \
+  --iou-threshold 0.5 \
+  --confidence-threshold 0.25 \
+  --model-version plate-model-v1 \
+  --engine-version TensorRT-10 \
   --output reports/evaluation.json
 ```
 
-## Choosing model
+The confidence threshold is recorded as provenance; it does not filter the
+provided predictions. When `total_ms` is present, the report also includes mean,
+P50, P95, P99 latency, and effective FPS. Detection precision/recall, mAP, GPU
+memory, and Orin NX measurements require a detector-validation or device
+benchmark run; they are not inferred from OCR prediction JSON.
 
-### Edge-Tier YOLO Comparison (`n` & `s` Variants at 640×640)
+## Choosing model
 
 - **`↓` (Lower is better):** Fewer parameters (smaller memory footprint) and fewer FLOPs (lower compute per frame).
 - **`↑` (Higher is better):** Higher COCO mAP 50-95 (stronger detection accuracy and localization).
@@ -301,6 +328,27 @@ python3 scripts/evaluate.py \
 | **YOLOv10n / s** | `2.3M / 7.2M` | `6.7B / 21.6B` | `38.5 / 46.3` | First NMS-free dual-assignment YOLO design | Good low-latency option, though largely superseded by **YOLO26n/s**. |
 | **YOLOv8n / s** | `3.2M / 11.2M` | `8.7B / 28.6B` | `37.3 / 44.9` | Classic C2f backbone + DFL head + external NMS | **Legacy Compatibility:** Highest params/FLOPs for lower mAP; use only for legacy stacks. |
 | **YOLO12n / s** | `~2.6M / 9.3M` | `~6.5B / 21.5B` | `~40.6 / 48.0` | Heavy Area-Attention layers in backbone | **Avoid on Jetson:** Attention ops increase memory bandwidth pressure and slow edge throughput. |
+
+### NMS and DFL: Why They Matter on Jetson Orin NX
+
+When picking a YOLO detector for NVIDIA Jetson Orin NX, **NMS** and **DFL** directly affect runtime latency, export stability, and quantization behavior.
+
+#### Non-Maximum Suppression (NMS)
+NMS removes overlapping duplicate boxes for the same vehicle or plate and keeps the highest-scoring box.
+
+* **Why it causes issues:** Running NMS on the CPU or as a separate post-processing step adds extra overhead and latency spikes when many boxes or camera streams run at once. It also adds export/plugin complexity and requires tuning IoU thresholds.
+* **How NMS-free helps:** End-to-end NMS-free models (such as YOLO26 and YOLOv10) output clean boxes directly without an extra NMS pass, cutting post-processing overhead and simplifying TensorRT export.
+
+#### Distribution Focal Loss (DFL)
+DFL predicts a probability distribution over discrete bins for each box edge instead of a single continuous coordinate.
+
+* **Why it causes issues:** DFL adds extra reshape, softmax, and projection ops in the head, which can make ONNX/TensorRT conversion and FP16/INT8 quantization slightly more sensitive.
+* **How removing DFL helps:** Removing DFL (as in YOLO26) trims head complexity and makes TensorRT export cleaner while keeping small-plate localization sharp.
+
+#### References
+* **YOLO26:** [arXiv:2509.25164](https://arxiv.org/abs/2509.25164) / [arXiv:2602.14582](https://arxiv.org/abs/2602.14582) / [arXiv:2606.03748](https://arxiv.org/abs/2606.03748)
+* **YOLOv10:** [arXiv:2405.14458](https://arxiv.org/abs/2405.14458)
+* **YOLOv8 overview:** [arXiv:2408.15857](https://arxiv.org/abs/2408.15857)
 
 ## NVIDIA Jetson Orin NX deployment
 

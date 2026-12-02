@@ -6,17 +6,33 @@ import argparse
 import json
 import logging
 import os
-from collections import Counter
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from tqdm.auto import tqdm
-
 from anpr.dataset import load_split_manifests
-from anpr.evaluation import character_accuracy, normalize_plate
+from anpr.evaluation import evaluate_predictions
 from anpr.logging_config import configure_logging
 from anpr.mlflow_tracking import scalar_metrics
 
 logger = logging.getLogger(__name__)
+
+
+def _prediction_metadata(
+    predictions: Sequence[Mapping[str, object]],
+    *keys: str,
+) -> object | None:
+    values: dict[str, object] = {}
+    for prediction in predictions:
+        for key in keys:
+            value = prediction.get(key)
+            if value is not None and value != "":
+                values[str(value)] = value
+                break
+
+    if len(values) > 1:
+        logger.warning("Predictions contain inconsistent metadata for %s", keys[0])
+        return "multiple"
+    return next(iter(values.values()), None)
 
 
 def main() -> None:
@@ -30,6 +46,20 @@ def main() -> None:
     )
     parser.add_argument("--predictions", type=Path)
     parser.add_argument("--output", type=Path, default=Path("reports/evaluation.json"))
+    parser.add_argument(
+        "--iou-threshold",
+        type=float,
+        default=0.5,
+        help="Minimum IoU used to associate predicted boxes with ground truth",
+    )
+    parser.add_argument(
+        "--confidence-threshold",
+        type=float,
+        default=None,
+        help="Record the inference confidence threshold used to create predictions",
+    )
+    parser.add_argument("--model-version", default=None)
+    parser.add_argument("--engine-version", default=None)
     parser.add_argument(
         "--tracking-uri",
         default=os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"),
@@ -60,60 +90,48 @@ def main() -> None:
     mlflow.set_tracking_uri(args.tracking_uri)
     mlflow.set_experiment(args.experiment_name)
 
-    predictions = json.loads(args.predictions.read_text(encoding="utf-8"))
+    predictions_data = json.loads(args.predictions.read_text(encoding="utf-8"))
+    if not isinstance(predictions_data, list) or any(
+        not isinstance(prediction, dict) for prediction in predictions_data
+    ):
+        raise ValueError("Predictions JSON must be a list of prediction objects")
+    predictions: list[dict[str, object]] = predictions_data
     test_records = load_split_manifests(
         args.manifest_dir,
         args.data_dir,
     )["test"]
-    expected_by_image = {}
-    for record in tqdm(
+    report = evaluate_predictions(
         test_records,
-        desc="Indexing test labels",
-        unit="image",
-    ):
-        expected_by_image.setdefault(record.image_path.name, []).append(
-            record.plate_text
-        )
-
-    exact = 0
-    character_scores = []
-    layout_results = Counter()
-    for prediction in tqdm(
         predictions,
-        desc="Evaluating predictions",
-        unit="prediction",
-    ):
-        image_name = Path(prediction["image"]).name
-        expected_values = expected_by_image.get(image_name, [])
-        predicted = prediction["text"]
-        if not expected_values:
-            continue
-        expected = expected_values[0]
-        exact += normalize_plate(expected) == normalize_plate(predicted)
-        character_scores.append(character_accuracy(expected, predicted))
-        layout_results[prediction.get("layout", "unknown")] += 1
+        args.data_dir,
+        iou_threshold=args.iou_threshold,
+    )
+    report["model_version"] = args.model_version or _prediction_metadata(
+        predictions,
+        "model_version",
+        "model",
+    )
+    report["engine_version"] = args.engine_version or _prediction_metadata(
+        predictions,
+        "engine_version",
+    )
+    report["confidence_threshold"] = (
+        args.confidence_threshold
+        if args.confidence_threshold is not None
+        else _prediction_metadata(predictions, "confidence_threshold")
+    )
+    report["iou_threshold"] = args.iou_threshold
 
-    count = len(character_scores)
-    report = {
-        "count": count,
-        "exact_match_accuracy": exact / count if count else 0.0,
-        "mean_character_accuracy": sum(character_scores) / count if count else 0.0,
-        "layout_counts": dict(layout_results),
-    }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     if args.fiftyone_dataset:
         from anpr.fiftyone_bridge import add_prediction_results
 
-        fiftyone_metrics = add_prediction_results(
+        report["fiftyone"] = add_prediction_results(
             args.fiftyone_dataset,
             args.predictions,
         )
-        report["fiftyone"] = fiftyone_metrics
-        args.output.write_text(
-            json.dumps(report, indent=2) + "\n",
-            encoding="utf-8",
-        )
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
     with mlflow.start_run(run_name=args.run_name) as active_run:
         mlflow.log_params(
@@ -122,14 +140,39 @@ def main() -> None:
                 "manifest_dir": str(args.manifest_dir),
                 "predictions_file": args.predictions.name,
                 "fiftyone_dataset": args.fiftyone_dataset or "disabled",
+                "model_version": str(report["model_version"] or "unspecified"),
+                "engine_version": str(report["engine_version"] or "unspecified"),
+                "confidence_threshold": (
+                    str(report["confidence_threshold"])
+                    if report["confidence_threshold"] is not None
+                    else "unspecified"
+                ),
+                "iou_threshold": args.iou_threshold,
+                "matching_method": report["matching_method"],
+                "total_test_samples": report["total_test_samples"],
             }
         )
+        metric_names = (
+            "count",
+            "total_test_samples",
+            "total_test_images",
+            "evaluated_predictions",
+            "ocr_reads",
+            "missed_detections",
+            "no_reads",
+            "missed_or_no_read_count",
+            "unmatched_predictions",
+            "false_positive_count",
+            "exact_match_accuracy",
+            "raw_exact_match_accuracy",
+            "mean_character_accuracy",
+            "character_error_rate",
+            "ambiguous_prediction_paths",
+            "validated_text_count",
+            "validated_exact_match_accuracy",
+        )
         metrics = scalar_metrics(
-            {
-                "count": report["count"],
-                "exact_match_accuracy": report["exact_match_accuracy"],
-                "mean_character_accuracy": report["mean_character_accuracy"],
-            }
+            {name: report[name] for name in metric_names if name in report}
         )
         metrics.update(
             scalar_metrics(
@@ -139,6 +182,36 @@ def main() -> None:
                 }
             )
         )
+        for layout, layout_metrics in report["per_layout_metrics"].items():
+            metrics.update(
+                scalar_metrics(
+                    {
+                        f"per_layout/{layout}/{name}": value
+                        for name, value in layout_metrics.items()
+                    }
+                )
+            )
+        for field, latency_metrics in report.get("latency_ms", {}).items():
+            metrics.update(
+                scalar_metrics(
+                    {
+                        f"latency_ms/{field.removesuffix('_ms')}/{name}": value
+                        for name, value in latency_metrics.items()
+                    }
+                )
+            )
+        total_latency = report.get("latency_ms", {}).get("total_ms")
+        if total_latency:
+            metrics.update(
+                scalar_metrics(
+                    {
+                        f"latency_ms/{name}": total_latency[name]
+                        for name in ("mean", "p50", "p95", "p99")
+                    }
+                )
+            )
+        if "throughput_fps" in report:
+            metrics["throughput_fps"] = float(report["throughput_fps"])
         if "fiftyone" in report:
             metrics.update(
                 scalar_metrics(

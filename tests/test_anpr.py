@@ -16,7 +16,13 @@ from anpr.dataset import (
     split_records,
     write_split_manifests,
 )
-from anpr.evaluation import character_accuracy, intersection_over_union, normalize_plate
+from anpr.evaluation import (
+    character_accuracy,
+    character_error_rate,
+    evaluate_predictions,
+    intersection_over_union,
+    normalize_plate,
+)
 from anpr.fiftyone_bridge import add_prediction_results
 from anpr.mlflow_tracking import scalar_metrics
 
@@ -194,6 +200,118 @@ class EvaluationTests(unittest.TestCase):
             character_accuracy("MH12AB1234", "MH12AB1235"),
             9 / 10,
         )
+
+    def test_character_error_rate_uses_edit_distance(self) -> None:
+        self.assertAlmostEqual(character_error_rate("MH12AB1234", "MH12AB1235"), 0.1)
+        self.assertAlmostEqual(character_error_rate("AB", "AAB"), 0.5)
+
+    def test_evaluation_counts_misses_and_blank_ocr_reads(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir = Path(directory) / "data"
+            records = [
+                DatasetRecord(data_dir / "miss.jpg", "MH12AB1234", 0, 0, 10, 5),
+                DatasetRecord(data_dir / "blank.jpg", "KA01CD5678", 0, 0, 10, 5),
+            ]
+            predictions = [
+                {
+                    "image": "blank.jpg",
+                    "text": "",
+                    "box": [0, 0, 10, 5],
+                }
+            ]
+
+            report = evaluate_predictions(records, predictions, data_dir)
+
+            self.assertEqual(report["total_test_samples"], 2)
+            self.assertEqual(report["evaluated_predictions"], 1)
+            self.assertEqual(report["missed_detections"], 1)
+            self.assertEqual(report["no_reads"], 1)
+            self.assertEqual(report["missed_or_no_read_count"], 2)
+            self.assertEqual(report["exact_match_accuracy"], 0.0)
+
+    def test_evaluation_matches_multiple_plates_by_iou_and_counts_false_positives(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir = Path(directory) / "data"
+            image_path = data_dir / "scene.jpg"
+            records = [
+                DatasetRecord(image_path, "MH12AB1234", 0, 0, 10, 10),
+                DatasetRecord(image_path, "KA01CD5678", 20, 0, 30, 10),
+            ]
+            predictions = [
+                {
+                    "image": "scene.jpg",
+                    "text": "KA01CD5678",
+                    "box": [20, 0, 30, 10],
+                },
+                {
+                    "image": "scene.jpg",
+                    "text": "MH12AB1234",
+                    "box": [0, 0, 10, 10],
+                },
+                {
+                    "image": "scene.jpg",
+                    "text": "UNMATCHED",
+                    "box": [50, 0, 60, 10],
+                },
+            ]
+
+            report = evaluate_predictions(records, predictions, data_dir)
+
+            self.assertEqual(report["evaluated_predictions"], 2)
+            self.assertEqual(report["exact_match_accuracy"], 1.0)
+            self.assertEqual(report["unmatched_predictions"], 1)
+            self.assertEqual(report["false_positive_count"], 1)
+
+    def test_evaluation_falls_back_to_one_to_one_text_matching(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir = Path(directory) / "data"
+            image_path = data_dir / "scene.jpg"
+            records = [
+                DatasetRecord(image_path, "MH12AB1234", 0, 0, 10, 5),
+                DatasetRecord(image_path, "KA01CD5678", 20, 0, 30, 5),
+            ]
+            predictions = [
+                {"image": "scene.jpg", "text": "KA01CD5678"},
+                {"image": "scene.jpg", "text": "MH12AB1234"},
+            ]
+
+            report = evaluate_predictions(records, predictions, data_dir)
+
+            self.assertEqual(report["matching_method"], "best_text_similarity")
+            self.assertEqual(report["evaluated_predictions"], 2)
+            self.assertEqual(report["exact_match_accuracy"], 1.0)
+
+    def test_evaluation_reports_layout_raw_validated_and_latency_metrics(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir = Path(directory) / "data"
+            record = DatasetRecord(
+                data_dir / "sample.jpg",
+                "MH12AB1234",
+                0,
+                0,
+                30,
+                5,
+            )
+            prediction = {
+                "image": "sample.jpg",
+                "text": "mh-12 ab 1234",
+                "raw_text": "mh-12 ab 1234",
+                "validated_text": "MH12AB1234",
+                "box": [0, 0, 30, 5],
+                "total_ms": 100,
+                "ocr_ms": 40,
+            }
+
+            report = evaluate_predictions([record], [prediction], data_dir)
+
+            self.assertEqual(report["exact_match_accuracy"], 1.0)
+            self.assertEqual(report["raw_exact_match_accuracy"], 0.0)
+            self.assertEqual(report["validated_exact_match_accuracy"], 1.0)
+            self.assertEqual(report["per_layout_metrics"]["one_line"]["count"], 1)
+            self.assertEqual(report["latency_ms"]["total_ms"]["p95"], 100)
+            self.assertEqual(report["throughput_fps"], 10)
 
     def test_fiftyone_bridge_load_is_optional(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
