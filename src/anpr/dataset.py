@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 import random
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)

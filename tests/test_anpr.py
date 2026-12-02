@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
-from anpr.dataset import DatasetRecord, parse_annotation
+from anpr.dataset import parse_annotation
 from anpr.evaluation import character_accuracy, intersection_over_union, normalize_plate
 from anpr.fiftyone_bridge import add_prediction_results
 

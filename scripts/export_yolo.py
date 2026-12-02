@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import shutil
 from pathlib import Path
+
 from PIL import Image
 
 from anpr.dataset import load_dataset, split_records
@@ -31,8 +32,7 @@ def export_split(output_dir: Path, name: str, records: list) -> None:
         label_path = label_dir / f"{destination.stem}.txt"
         with label_path.open("a", encoding="utf-8") as label_file:
             label_file.write(
-                f"0 {center_x:.6f} {center_y:.6f} "
-                f"{box_width:.6f} {box_height:.6f}\n"
+                f"0 {center_x:.6f} {center_y:.6f} {box_width:.6f} {box_height:.6f}\n"
             )
 
 
@@ -64,8 +64,7 @@ def main() -> None:
             classes=["license_plate"],
         )
         print(
-            f"Exported FiftyOne dataset '{args.fiftyone_dataset}' "
-            f"to {args.output_dir}"
+            f"Exported FiftyOne dataset '{args.fiftyone_dataset}' to {args.output_dir}"
         )
         return
 

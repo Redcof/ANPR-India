@@ -13,7 +13,9 @@ from anpr.dataset import classify_layout, load_dataset
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
-    parser.add_argument("--output", type=Path, default=Path("reports/dataset_analysis.json"))
+    parser.add_argument(
+        "--output", type=Path, default=Path("reports/dataset_analysis.json")
+    )
     args = parser.parse_args()
 
     records = load_dataset(args.data_dir)
@@ -25,12 +27,12 @@ def main() -> None:
         "duplicate_plate_strings": sum(count > 1 for count in texts.values()),
         "layout_proxy": dict(layouts),
         "most_common_plates": texts.most_common(20),
-        "minimum_box_area": min(
-            record.width * record.height for record in records
-        ) if records else 0,
-        "maximum_box_area": max(
-            record.width * record.height for record in records
-        ) if records else 0,
+        "minimum_box_area": min(record.width * record.height for record in records)
+        if records
+        else 0,
+        "maximum_box_area": max(record.width * record.height for record in records)
+        if records
+        else 0,
         "limitations": [
             "No vehicle bounding boxes are present.",
             "Plate layout is inferred by bbox aspect ratio; it is not an annotation.",

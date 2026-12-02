@@ -18,7 +18,9 @@ def main() -> None:
     try:
         from ultralytics import YOLO
     except ImportError as exc:
-        raise SystemExit("Install requirements: pip install -r requirements.txt") from exc
+        raise SystemExit(
+            "Install requirements: pip install -r requirements.txt"
+        ) from exc
 
     model = YOLO(args.model)
     model.train(

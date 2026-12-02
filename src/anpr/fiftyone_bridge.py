@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 from PIL import Image
 
@@ -148,9 +148,7 @@ def add_prediction_results(
                             max(0.0, (x2 - x1) / width),
                             max(0.0, (y2 - y1) / height),
                         ],
-                        confidence=float(
-                            prediction.get("detection_score", confidence)
-                        ),
+                        confidence=float(prediction.get("detection_score", confidence)),
                         ocr_text=text,
                         ocr_confidence=confidence,
                     )
@@ -178,9 +176,7 @@ def add_prediction_results(
     count = len(character_scores)
     return {
         "exact_match_accuracy": exact_count / count if count else 0.0,
-        "mean_character_accuracy": (
-            sum(character_scores) / count if count else 0.0
-        ),
+        "mean_character_accuracy": (sum(character_scores) / count if count else 0.0),
         "hard_case_count": len(hard_case_ids),
     }
 

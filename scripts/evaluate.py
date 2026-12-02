@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 from collections import Counter
 from pathlib import Path
-import json
 
 from anpr.dataset import load_dataset, split_records
 from anpr.evaluation import character_accuracy, normalize_plate
@@ -30,7 +30,9 @@ def main() -> None:
     test_records = split_records(load_dataset(args.data_dir), seed=42)["test"]
     expected_by_image = {}
     for record in test_records:
-        expected_by_image.setdefault(record.image_path.name, []).append(record.plate_text)
+        expected_by_image.setdefault(record.image_path.name, []).append(
+            record.plate_text
+        )
 
     exact = 0
     character_scores = []

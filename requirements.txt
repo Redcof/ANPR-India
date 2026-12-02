@@ -6,3 +6,5 @@ tqdm>=4.66
 ultralytics>=8.3
 easyocr>=1.7
 fiftyone>=1.0
+pre-commit
+coverage

@@ -33,7 +33,6 @@ def character_accuracy(expected: str, predicted: str) -> float:
     if not expected_normalized:
         return 1.0 if not predicted_normalized else 0.0
     correct = sum(
-        left == right
-        for left, right in zip(expected_normalized, predicted_normalized)
+        left == right for left, right in zip(expected_normalized, predicted_normalized)
     )
     return correct / max(len(expected_normalized), len(predicted_normalized))
