@@ -17,8 +17,9 @@ def create_dataset(
     records: Iterable[DatasetRecord],
     splits: dict[str, list[DatasetRecord]],
     dataset_name: str = "india_anpr",
+    replace_existing: bool = False,
 ) -> tuple[object, dict[str, int]]:
-    """Create or replace a persistent FiftyOne dataset."""
+    """Create a persistent dataset, reusing it unless replacement is requested."""
     try:
         import fiftyone as fo
     except ImportError as exc:
@@ -31,7 +32,16 @@ def create_dataset(
         for record in split_records:
             split_by_image[str(record.image_path.resolve())] = split_name
 
-    if fo.dataset_exists(dataset_name):
+    dataset_exists = fo.dataset_exists(dataset_name)
+    if dataset_exists and not replace_existing:
+        dataset = fo.load_dataset(dataset_name)
+        record_counts = {
+            split_name: len(dataset.match_tags(split_name))
+            for split_name in ("train", "val", "test")
+        }
+        return dataset, record_counts
+
+    if dataset_exists:
         fo.delete_dataset(dataset_name)
     dataset = fo.Dataset(dataset_name)
     dataset.persistent = True

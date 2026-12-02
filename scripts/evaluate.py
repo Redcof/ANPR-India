@@ -9,13 +9,18 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
-from anpr.dataset import load_dataset, split_records
+from anpr.dataset import load_split_manifests
 from anpr.evaluation import character_accuracy, normalize_plate
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
+    parser.add_argument(
+        "--manifest-dir",
+        type=Path,
+        default=Path("datasets/manifests"),
+    )
     parser.add_argument("--predictions", type=Path)
     parser.add_argument("--output", type=Path, default=Path("reports/evaluation.json"))
     parser.add_argument(
@@ -29,7 +34,10 @@ def main() -> None:
         raise SystemExit("--predictions is required")
 
     predictions = json.loads(args.predictions.read_text(encoding="utf-8"))
-    test_records = split_records(load_dataset(args.data_dir), seed=42)["test"]
+    test_records = load_split_manifests(
+        args.manifest_dir,
+        args.data_dir,
+    )["test"]
     expected_by_image = {}
     for record in tqdm(
         test_records,

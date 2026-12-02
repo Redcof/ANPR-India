@@ -9,7 +9,16 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
-from anpr.dataset import classify_layout, load_dataset
+from anpr.dataset import (
+    SPLIT_NAMES,
+    classify_layout,
+    deduplicate_records,
+    load_dataset,
+    load_split_manifests,
+    split_records,
+    write_duplicate_manifest,
+    write_split_manifests,
+)
 
 
 def main() -> None:
@@ -18,9 +27,68 @@ def main() -> None:
     parser.add_argument(
         "--output", type=Path, default=Path("reports/dataset_analysis.json")
     )
+    parser.add_argument(
+        "--manifest-dir",
+        type=Path,
+        default=Path("datasets/manifests"),
+    )
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Reparse, deduplicate, and regenerate existing split manifests",
+    )
     args = parser.parse_args()
 
-    records = load_dataset(args.data_dir)
+    manifest_paths = [
+        args.manifest_dir / f"{split_name}.csv" for split_name in SPLIT_NAMES
+    ]
+    existing_manifests = [path.is_file() for path in manifest_paths]
+    if not args.force and all(existing_manifests):
+        splits = load_split_manifests(args.manifest_dir, args.data_dir)
+        metadata_path = args.manifest_dir / "metadata.json"
+        manifest_metadata = (
+            json.loads(metadata_path.read_text(encoding="utf-8"))
+            if metadata_path.is_file()
+            else {}
+        )
+        duplicates_removed = manifest_metadata.get("duplicate_images_removed")
+        print(f"Using cached split manifests from {args.manifest_dir}")
+    else:
+        if not args.force and any(existing_manifests):
+            raise SystemExit(
+                f"Incomplete split manifests in {args.manifest_dir}; "
+                "rerun with --force to rebuild them."
+            )
+
+        records, duplicates_removed = deduplicate_records(load_dataset(args.data_dir))
+        splits = split_records(records, seed=args.seed)
+        split_counts = write_split_manifests(
+            splits,
+            args.data_dir,
+            args.manifest_dir,
+        )
+        manifest_metadata = {
+            "schema_version": 1,
+            "split_seed": args.seed,
+            "duplicate_images_removed": len(duplicates_removed),
+            "duplicate_annotation_conflicts": dict(
+                Counter(duplicate.reason for duplicate in duplicates_removed)
+            ),
+            "split_counts": split_counts,
+        }
+        write_duplicate_manifest(
+            duplicates_removed,
+            args.data_dir,
+            args.manifest_dir,
+        )
+        metadata_path = args.manifest_dir / "metadata.json"
+        metadata_path.write_text(
+            json.dumps(manifest_metadata, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    records = [record for split_name in SPLIT_NAMES for record in splits[split_name]]
     layouts = Counter()
     texts = Counter()
     box_areas = []
@@ -30,11 +98,19 @@ def main() -> None:
         box_areas.append(record.width * record.height)
 
     report = {
-        "annotation_count": len(records),
+        "annotation_count": len(records) + (duplicates_removed or 0),
+        "unique_images": len(records),
+        "duplicate_images_removed": manifest_metadata.get("duplicate_images_removed"),
+        "duplicate_annotation_conflicts": manifest_metadata.get(
+            "duplicate_annotation_conflicts",
+            {},
+        ),
+        "split_counts": {name: len(splits[name]) for name in SPLIT_NAMES},
+        "manifest_dir": str(args.manifest_dir),
         "unique_plate_strings": len(texts),
         "duplicate_plate_strings": sum(count > 1 for count in texts.values()),
         "layout_proxy": dict(layouts),
-        "most_common_plates": texts.most_common(20),
+        "most_common_plates": texts.most_common(100),
         "minimum_box_area": min(box_areas) if box_areas else 0,
         "maximum_box_area": max(box_areas) if box_areas else 0,
         "limitations": [

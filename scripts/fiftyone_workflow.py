@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from anpr.dataset import load_dataset, split_records
+from anpr.dataset import SPLIT_NAMES, load_split_manifests
 
 
 def main() -> None:
@@ -15,7 +15,17 @@ def main() -> None:
 
     create = subparsers.add_parser("create")
     create.add_argument("--data-dir", type=Path, default=Path("data"))
+    create.add_argument(
+        "--manifest-dir",
+        type=Path,
+        default=Path("datasets/manifests"),
+    )
     create.add_argument("--dataset-name", default="india_anpr")
+    create.add_argument(
+        "--replace",
+        action="store_true",
+        help="Replace an existing FiftyOne dataset with the cached manifests",
+    )
 
     predictions = subparsers.add_parser("add-predictions")
     predictions.add_argument("--dataset-name", default="india_anpr")
@@ -39,12 +49,15 @@ def main() -> None:
     )
 
     if args.command == "create":
-        records = load_dataset(args.data_dir)
-        splits = split_records(records)
+        splits = load_split_manifests(args.manifest_dir, args.data_dir)
+        records = [
+            record for split_name in SPLIT_NAMES for record in splits[split_name]
+        ]
         _, counts = create_dataset(
             records,
             splits,
             dataset_name=args.dataset_name,
+            replace_existing=args.replace,
         )
         print(json.dumps({"dataset": args.dataset_name, "counts": counts}, indent=2))
     elif args.command == "add-predictions":

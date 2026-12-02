@@ -7,7 +7,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from anpr.dataset import DatasetRecord, parse_annotation, split_records
+from anpr.dataset import (
+    DatasetRecord,
+    deduplicate_records,
+    load_split_manifests,
+    parse_annotation,
+    split_records,
+    write_split_manifests,
+)
 from anpr.evaluation import character_accuracy, intersection_over_union, normalize_plate
 from anpr.fiftyone_bridge import add_prediction_results
 
@@ -55,6 +62,52 @@ class DatasetTests(unittest.TestCase):
                 if any(record.plate_text == plate for record in split)
             ]
             self.assertEqual(len(containing_splits), 1)
+
+    def test_manifest_round_trip_uses_relative_unique_image_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            image_path = data_dir / "State-wise_OLX" / "MH" / "MH1.jpg"
+            image_path.parent.mkdir(parents=True)
+            image_path.write_bytes(b"image-bytes")
+            record = DatasetRecord(image_path, "MH12AB1234", 1, 2, 20, 10)
+            manifest_dir = root / "manifests"
+
+            write_split_manifests(
+                {"train": [record], "val": [], "test": []},
+                data_dir,
+                manifest_dir,
+            )
+            loaded = load_split_manifests(manifest_dir, data_dir)
+
+            self.assertEqual(loaded["train"][0].image_path, image_path.resolve())
+            self.assertEqual(loaded["train"][0].plate_text, record.plate_text)
+            self.assertEqual(loaded["val"], [])
+            self.assertEqual(loaded["test"], [])
+            self.assertEqual(
+                (manifest_dir / "train.csv")
+                .read_text(encoding="utf-8")
+                .splitlines()[1],
+                "State-wise_OLX/MH/MH1.jpg,MH12AB1234,1,2,20,10",
+            )
+
+    def test_deduplicate_records_removes_identical_images(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first_path = root / "first.jpg"
+            second_path = root / "second.jpg"
+            first_path.write_bytes(b"same-image")
+            second_path.write_bytes(b"same-image")
+            records = [
+                DatasetRecord(path, "MH12AB1234", 1, 2, 20, 10)
+                for path in (first_path, second_path)
+            ]
+
+            unique, duplicates = deduplicate_records(records)
+
+            self.assertEqual(unique, records[:1])
+            self.assertEqual(len(duplicates), 1)
+            self.assertEqual(duplicates[0].reason, "identical_annotation")
 
 
 class EvaluationTests(unittest.TestCase):

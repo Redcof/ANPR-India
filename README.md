@@ -71,11 +71,21 @@ the current Python 3.15 environment by editing installed package files.
 ```bash
 python3 scripts/analyze_dataset.py \
   --data-dir data \
+  --manifest-dir datasets/manifests \
   --output reports/dataset_analysis.json
 ```
 
-This report contains annotation count, unique plate count, size extremes,
-layout proxy counts, and dataset limitations.
+The first run reads the Pascal VOC XML files, removes exact duplicate images,
+creates identity-grouped `train.csv`, `val.csv`, and `test.csv` files, then
+writes the analysis report. Each CSV stores an image path relative to `data/`
+plus plate text and bounding-box coordinates. `metadata.json` records split
+counts and the number of duplicate images removed. `duplicates.csv` records
+each excluded image and flags any plate-text or bounding-box annotation
+differences from its retained identical image for review.
+
+Later analysis runs use the cached CSVs without scanning XML or hashing images
+again. Pass `--force` only when the source annotations changed and the manifests
+should be rebuilt.
 
 ## FiftyOne data-driven workflow
 
@@ -87,8 +97,14 @@ Create and persist the FiftyOne dataset:
 ```bash
 python3 scripts/fiftyone_workflow.py create \
   --data-dir data \
+  --manifest-dir datasets/manifests \
   --dataset-name india_anpr
 ```
+
+FiftyOne creation reads the cached manifests. If the named FiftyOne dataset
+already exists, it is reused rather than deleted and recreated. After rebuilding
+the manifests with `--force`, use `--replace` to refresh an existing FiftyOne
+dataset from those manifests.
 
 Inspect dataset totals and split counts:
 
@@ -109,6 +125,7 @@ After inference, attach predictions and hard-case tags:
 ```bash
 python3 scripts/evaluate.py \
   --data-dir data \
+  --manifest-dir datasets/manifests \
   --predictions reports/predictions.json \
   --fiftyone-dataset india_anpr \
   --output reports/evaluation.json
@@ -160,13 +177,15 @@ For a hard-case retraining loop:
 ```bash
 python3 scripts/export_yolo.py \
   --data-dir data \
+  --data-dir data \
+  --manifest-dir datasets/manifests \
   --output-dir datasets/yolo
 ```
 
-The exporter creates train/val/test folders and one YOLO label per plate box.
-The source uses absolute image dimensions, so it converts boxes to normalized
-YOLO coordinates. Update `datasets/yolo/data.yaml` path to the absolute export
-directory if it differs from this project.
+The exporter reads the cached CSV splits, preserves relative source subfolders,
+and writes one YOLO label per plate box. It does not rescan or clean the XML
+dataset. Update `datasets/yolo/data.yaml` path to the absolute export directory
+if it differs from this project.
 
 ## Model selection
 

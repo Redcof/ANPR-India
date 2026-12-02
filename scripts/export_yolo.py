@@ -9,10 +9,15 @@ from pathlib import Path
 from PIL import Image
 from tqdm.auto import tqdm
 
-from anpr.dataset import load_dataset, split_records
+from anpr.dataset import load_split_manifests
 
 
-def export_split(output_dir: Path, name: str, records: list) -> None:
+def export_split(
+    output_dir: Path,
+    name: str,
+    records: list,
+    data_dir: Path,
+) -> None:
     """Copy images and write YOLO labels for one split."""
     image_dir = output_dir / "images" / name
     label_dir = output_dir / "labels" / name
@@ -22,7 +27,9 @@ def export_split(output_dir: Path, name: str, records: list) -> None:
     for record in tqdm(records, desc=f"Exporting {name}", unit="image"):
         with Image.open(record.image_path) as image:
             width, height = image.size
-        destination = image_dir / record.image_path.name
+        relative_path = record.image_path.resolve().relative_to(data_dir.resolve())
+        destination = image_dir / relative_path
+        destination.parent.mkdir(parents=True, exist_ok=True)
         if not destination.exists():
             shutil.copy2(record.image_path, destination)
 
@@ -30,8 +37,9 @@ def export_split(output_dir: Path, name: str, records: list) -> None:
         center_y = ((record.ymin + record.ymax) / 2) / height
         box_width = record.width / width
         box_height = record.height / height
-        label_path = label_dir / f"{destination.stem}.txt"
-        with label_path.open("a", encoding="utf-8") as label_file:
+        label_path = (label_dir / relative_path).with_suffix(".txt")
+        label_path.parent.mkdir(parents=True, exist_ok=True)
+        with label_path.open("w", encoding="utf-8") as label_file:
             label_file.write(
                 f"0 {center_x:.6f} {center_y:.6f} {box_width:.6f} {box_height:.6f}\n"
             )
@@ -40,6 +48,11 @@ def export_split(output_dir: Path, name: str, records: list) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
+    parser.add_argument(
+        "--manifest-dir",
+        type=Path,
+        default=Path("datasets/manifests"),
+    )
     parser.add_argument("--output-dir", type=Path, default=Path("datasets/yolo"))
     parser.add_argument(
         "--fiftyone-dataset",
@@ -69,10 +82,9 @@ def main() -> None:
         )
         return
 
-    records = load_dataset(args.data_dir)
-    splits = split_records(records)
+    splits = load_split_manifests(args.manifest_dir, args.data_dir)
     for name, split_records_list in splits.items():
-        export_split(args.output_dir, name, split_records_list)
+        export_split(args.output_dir, name, split_records_list, args.data_dir)
     print({name: len(values) for name, values in splits.items()})
 
 
