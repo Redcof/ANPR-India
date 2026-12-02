@@ -7,7 +7,7 @@ import argparse
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data", default="datasets/yolo/data.yaml")
+    parser.add_argument("--data", default="datasets/data.yaml")
     parser.add_argument("--model", default="yolo11n.pt")
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--image-size", type=int, default=640)

@@ -3,35 +3,42 @@
 from __future__ import annotations
 
 import argparse
-import shutil
+import json
 from pathlib import Path
 
 from PIL import Image
 from tqdm.auto import tqdm
 
-from anpr.dataset import load_split_manifests
+from anpr.dataset import DatasetRecord, load_split_manifests
 
 
 def export_split(
     output_dir: Path,
     name: str,
-    records: list,
+    records: list[DatasetRecord],
     data_dir: Path,
 ) -> None:
-    """Copy images and write YOLO labels for one split."""
+    """Write YOLO labels alongside the analysis-created image symlinks."""
     image_dir = output_dir / "images" / name
     label_dir = output_dir / "labels" / name
-    image_dir.mkdir(parents=True, exist_ok=True)
     label_dir.mkdir(parents=True, exist_ok=True)
 
     for record in tqdm(records, desc=f"Exporting {name}", unit="image"):
-        with Image.open(record.image_path) as image:
-            width, height = image.size
         relative_path = record.image_path.resolve().relative_to(data_dir.resolve())
-        destination = image_dir / relative_path
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if not destination.exists():
-            shutil.copy2(record.image_path, destination)
+        image_link = image_dir / relative_path
+        if not image_link.is_symlink():
+            raise FileNotFoundError(
+                f"Missing analysis-created image symlink: {image_link}. "
+                "Run scripts/analyze_dataset.py first."
+            )
+        if image_link.resolve() != record.image_path.resolve():
+            raise ValueError(f"Image symlink points to the wrong source: {image_link}")
+
+        if record.image_width and record.image_height:
+            width, height = record.image_width, record.image_height
+        else:
+            with Image.open(image_link) as image:
+                width, height = image.size
 
         center_x = ((record.xmin + record.xmax) / 2) / width
         center_y = ((record.ymin + record.ymax) / 2) / height
@@ -53,7 +60,12 @@ def main() -> None:
         type=Path,
         default=Path("datasets/manifests"),
     )
-    parser.add_argument("--output-dir", type=Path, default=Path("datasets/yolo"))
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Output root (defaults to dataset for manifest export, datasets/yolo for FiftyOne)",
+    )
     parser.add_argument(
         "--fiftyone-dataset",
         default=None,
@@ -69,22 +81,34 @@ def main() -> None:
                 "FiftyOne is not installed. Run pip install -r requirements.txt"
             ) from exc
 
+        output_dir = args.output_dir or Path("datasets/yolo")
         dataset = fo.load_dataset(args.fiftyone_dataset)
         dataset.export(
-            export_dir=str(args.output_dir),
+            export_dir=str(output_dir),
             dataset_type=fo.types.YOLOv5Dataset,
             label_field="ground_truth",
             split_field="split",
             classes=["license_plate"],
         )
-        print(
-            f"Exported FiftyOne dataset '{args.fiftyone_dataset}' to {args.output_dir}"
-        )
+        print(f"Exported FiftyOne dataset '{args.fiftyone_dataset}' to {output_dir}")
         return
 
+    output_dir = args.output_dir or Path("dataset")
     splits = load_split_manifests(args.manifest_dir, args.data_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
     for name, split_records_list in splits.items():
-        export_split(args.output_dir, name, split_records_list, args.data_dir)
+        export_split(output_dir, name, split_records_list, args.data_dir)
+    data_yaml = {
+        "path": str(output_dir.resolve()),
+        "train": "images/train",
+        "val": "images/val",
+        "test": "images/test",
+        "names": {0: "license_plate"},
+    }
+    (output_dir / "data.yaml").write_text(
+        json.dumps(data_yaml, indent=2) + "\n",
+        encoding="utf-8",
+    )
     print({name: len(values) for name, values in splits.items()})
 
 

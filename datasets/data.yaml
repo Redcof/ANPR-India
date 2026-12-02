@@ -1,0 +1,9 @@
+{
+  "path": "/Users/soumensardar/Documents/ANPR-india/dataset",
+  "train": "images/train",
+  "val": "images/val",
+  "test": "images/test",
+  "names": {
+    "0": "license_plate"
+  }
+}

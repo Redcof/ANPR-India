@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "split_seed": 42,
   "duplicate_images_removed": 47,
   "duplicate_annotation_conflicts": {

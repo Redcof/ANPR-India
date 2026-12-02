@@ -1,6 +1,0 @@
-path: /absolute/path/to/ANPR-india/datasets/yolo
-train: images/train
-val: images/val
-test: images/test
-names:
-  0: license_plate

@@ -77,15 +77,20 @@ python3 scripts/analyze_dataset.py \
 
 The first run reads the Pascal VOC XML files, removes exact duplicate images,
 creates identity-grouped `train.csv`, `val.csv`, and `test.csv` files, then
-writes the analysis report. Each CSV stores an image path relative to `data/`
-plus plate text and bounding-box coordinates. `metadata.json` records split
-counts and the number of duplicate images removed. `duplicates.csv` records
-each excluded image and flags any plate-text or bounding-box annotation
-differences from its retained identical image for review.
+writes the analysis report. Each CSV stores relative image and source XML paths,
+image dimensions, plate text, and bounding-box coordinates. Analysis also
+creates absolute-target symlinks for retained images and their XML files under
+`datasets/images/{train,val,test}`; this does not copy image data. `metadata.json`
+records split counts and the number of duplicate images removed.
+`duplicates.csv` records each excluded image and flags any plate-text or
+bounding-box annotation differences from its retained identical image for
+review.
 
 Later analysis runs use the cached CSVs without scanning XML or hashing images
-again. Pass `--force` only when the source annotations changed and the manifests
-should be rebuilt.
+again, and restore any missing symlinks. Pass `--force` when source annotations
+change and the manifests and split symlinks should be rebuilt. Existing
+manifests created before source XML paths were recorded require one `--force`
+run.
 
 ## FiftyOne data-driven workflow
 
@@ -177,15 +182,21 @@ For a hard-case retraining loop:
 ```bash
 python3 scripts/export_yolo.py \
   --data-dir data \
-  --data-dir data \
   --manifest-dir datasets/manifests \
-  --output-dir datasets/yolo
+  --output-dir dataset
 ```
 
 The exporter reads the cached CSV splits, preserves relative source subfolders,
-and writes one YOLO label per plate box. It does not rescan or clean the XML
-dataset. Update `datasets/yolo/data.yaml` path to the absolute export directory
-if it differs from this project.
+and writes YOLO labels and `datasets/data.yaml`. Images are the absolute symlinks
+created during analysis, so this step does not make image copies or rescan XML.
+Train from the generated config:
+
+```bash
+python3 scripts/train.py \
+  --data datasets/data.yaml \
+  --model yolo11n.pt \
+  --epochs 100
+```
 
 ## Model selection
 
@@ -209,7 +220,7 @@ After exporting and reviewing vehicle labels:
 
 ```bash
 python3 scripts/train.py \
-  --data datasets/yolo/data.yaml \
+  --data datasets/data.yaml \
   --model yolo11n.pt \
   --epochs 100 \
   --image-size 640 \

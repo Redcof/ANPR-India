@@ -13,6 +13,7 @@ from pathlib import Path
 from tqdm.auto import tqdm
 
 SPLIT_NAMES = ("train", "val", "test")
+MANIFEST_SCHEMA_VERSION = 2
 MANIFEST_FIELDS = (
     "image_path",
     "plate_text",
@@ -20,6 +21,9 @@ MANIFEST_FIELDS = (
     "ymin",
     "xmax",
     "ymax",
+    "annotation_path",
+    "image_width",
+    "image_height",
 )
 DUPLICATE_FIELDS = (
     "duplicate_image_path",
@@ -38,6 +42,9 @@ class DatasetRecord:
     ymin: int
     xmax: int
     ymax: int
+    annotation_path: Path | None = None
+    image_width: int | None = None
+    image_height: int | None = None
 
     @property
     def width(self) -> int:
@@ -98,7 +105,25 @@ def parse_annotation(xml_path: Path) -> DatasetRecord | None:
 
     if xmax <= xmin or ymax <= ymin:
         return None
-    return DatasetRecord(image_path, plate_text, xmin, ymin, xmax, ymax)
+
+    def positive_dimension(name: str) -> int | None:
+        try:
+            value = int(root.findtext(f"./size/{name}", ""))
+        except ValueError:
+            return None
+        return value if value > 0 else None
+
+    return DatasetRecord(
+        image_path,
+        plate_text,
+        xmin,
+        ymin,
+        xmax,
+        ymax,
+        annotation_path=xml_path,
+        image_width=positive_dimension("width"),
+        image_height=positive_dimension("height"),
+    )
 
 
 def load_dataset(data_dir: Path) -> list[DatasetRecord]:
@@ -219,6 +244,23 @@ def write_split_manifests(
                     raise ValueError(
                         f"Image path is outside data directory: {image_path}"
                     ) from exc
+                if record.annotation_path is None:
+                    raise ValueError(
+                        f"Annotation path is missing for image: {image_path}"
+                    )
+                annotation_path = record.annotation_path.resolve()
+                try:
+                    relative_annotation_path = annotation_path.relative_to(
+                        data_root
+                    ).as_posix()
+                except ValueError as exc:
+                    raise ValueError(
+                        f"Annotation path is outside data directory: {annotation_path}"
+                    ) from exc
+                if not annotation_path.is_file():
+                    raise FileNotFoundError(
+                        f"Annotation file does not exist: {annotation_path}"
+                    )
 
                 if relative_path in all_paths:
                     raise ValueError(
@@ -234,6 +276,9 @@ def write_split_manifests(
                         "ymin": record.ymin,
                         "xmax": record.xmax,
                         "ymax": record.ymax,
+                        "annotation_path": relative_annotation_path,
+                        "image_width": record.image_width or "",
+                        "image_height": record.image_height or "",
                     }
                 )
         counts[split_name] = len(records)
@@ -321,6 +366,24 @@ def load_split_manifests(
                     raise FileNotFoundError(
                         f"Manifest image does not exist: {image_path}"
                     )
+                annotation_relative_path = Path(row["annotation_path"])
+                if annotation_relative_path.is_absolute():
+                    raise ValueError(
+                        "Manifest annotation path must be relative: "
+                        f"{annotation_relative_path}"
+                    )
+                annotation_path = (data_root / annotation_relative_path).resolve()
+                try:
+                    annotation_path.relative_to(data_root)
+                except ValueError as exc:
+                    raise ValueError(
+                        "Manifest annotation path escapes data directory: "
+                        f"{annotation_relative_path}"
+                    ) from exc
+                if not annotation_path.is_file():
+                    raise FileNotFoundError(
+                        f"Manifest annotation does not exist: {annotation_path}"
+                    )
                 if image_path in seen_paths:
                     raise ValueError(
                         f"Image appears more than once in split manifests: "
@@ -336,6 +399,13 @@ def load_split_manifests(
                         ymin=int(row["ymin"]),
                         xmax=int(row["xmax"]),
                         ymax=int(row["ymax"]),
+                        annotation_path=annotation_path,
+                        image_width=int(row["image_width"])
+                        if row["image_width"]
+                        else None,
+                        image_height=int(row["image_height"])
+                        if row["image_height"]
+                        else None,
                     )
                 except (TypeError, ValueError) as exc:
                     raise ValueError(
@@ -345,6 +415,89 @@ def load_split_manifests(
         splits[split_name] = split_records
 
     return splits
+
+
+def create_dataset_symlinks(
+    splits: dict[str, list[DatasetRecord]],
+    data_dir: Path,
+    image_root: Path,
+    *,
+    force: bool = False,
+) -> int:
+    """Create absolute image and XML symlinks under each split directory."""
+    data_root = data_dir.resolve()
+    link_root = image_root.resolve()
+    desired_by_split: dict[str, dict[Path, Path]] = {}
+
+    for split_name in SPLIT_NAMES:
+        desired: dict[Path, Path] = {}
+        for record in splits.get(split_name, []):
+            if record.annotation_path is None:
+                raise ValueError(
+                    "Manifest is missing annotation paths; rerun analysis with "
+                    "--force to regenerate it."
+                )
+            for source_path in (record.image_path, record.annotation_path):
+                source = source_path.resolve()
+                if not source.is_file():
+                    raise FileNotFoundError(f"Dataset source does not exist: {source}")
+                try:
+                    relative_path = source.relative_to(data_root)
+                except ValueError as exc:
+                    raise ValueError(
+                        f"Dataset source is outside data directory: {source}"
+                    ) from exc
+                destination = link_root / split_name / relative_path
+                existing_target = desired.get(destination)
+                if existing_target is not None and existing_target != source:
+                    raise ValueError(f"Conflicting symlink destinations: {destination}")
+                desired[destination] = source
+        desired_by_split[split_name] = desired
+
+    if force:
+        for split_name in SPLIT_NAMES:
+            split_root = link_root / split_name
+            if not split_root.exists():
+                continue
+            desired = desired_by_split[split_name]
+            for destination in tqdm(
+                split_root.rglob("*"),
+                desc=f"Checking {split_name} symlinks",
+                unit="path",
+            ):
+                if not destination.is_symlink():
+                    continue
+                target = destination.resolve(strict=False)
+                try:
+                    target.relative_to(data_root)
+                except ValueError:
+                    continue
+                if desired.get(destination) != target:
+                    destination.unlink()
+
+    created = 0
+    for split_name in SPLIT_NAMES:
+        for destination, target in tqdm(
+            desired_by_split[split_name].items(),
+            desc=f"Linking {split_name} images/XML",
+            unit="link",
+        ):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if destination.is_symlink():
+                if destination.resolve(strict=False) == target:
+                    continue
+                raise FileExistsError(
+                    f"Symlink destination points elsewhere: {destination}; "
+                    "rerun analysis with --force to rebuild links."
+                )
+            if destination.exists():
+                raise FileExistsError(
+                    f"Refusing to replace non-symlink dataset file: {destination}"
+                )
+            destination.symlink_to(target)
+            created += 1
+
+    return created
 
 
 def classify_layout(record: DatasetRecord) -> str:

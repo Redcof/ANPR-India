@@ -10,8 +10,10 @@ from pathlib import Path
 from tqdm.auto import tqdm
 
 from anpr.dataset import (
+    MANIFEST_SCHEMA_VERSION,
     SPLIT_NAMES,
     classify_layout,
+    create_dataset_symlinks,
     deduplicate_records,
     load_dataset,
     load_split_manifests,
@@ -32,6 +34,12 @@ def main() -> None:
         type=Path,
         default=Path("datasets/manifests"),
     )
+    parser.add_argument(
+        "--symlink-dir",
+        type=Path,
+        default=Path("datasets/images"),
+        help="Directory for per-split absolute symlinks to source images and XML",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--force",
@@ -44,15 +52,20 @@ def main() -> None:
         args.manifest_dir / f"{split_name}.csv" for split_name in SPLIT_NAMES
     ]
     existing_manifests = [path.is_file() for path in manifest_paths]
+    metadata_path = args.manifest_dir / "metadata.json"
+    manifest_metadata = (
+        json.loads(metadata_path.read_text(encoding="utf-8"))
+        if metadata_path.is_file()
+        else {}
+    )
     if not args.force and all(existing_manifests):
+        if manifest_metadata.get("schema_version") != MANIFEST_SCHEMA_VERSION:
+            raise SystemExit(
+                f"Manifests in {args.manifest_dir} lack required source paths or "
+                "metadata; rerun with --force once to regenerate them."
+            )
         splits = load_split_manifests(args.manifest_dir, args.data_dir)
-        metadata_path = args.manifest_dir / "metadata.json"
-        manifest_metadata = (
-            json.loads(metadata_path.read_text(encoding="utf-8"))
-            if metadata_path.is_file()
-            else {}
-        )
-        duplicates_removed = manifest_metadata.get("duplicate_images_removed")
+        duplicates_removed_count = manifest_metadata.get("duplicate_images_removed", 0)
         print(f"Using cached split manifests from {args.manifest_dir}")
     else:
         if not args.force and any(existing_manifests):
@@ -61,7 +74,7 @@ def main() -> None:
                 "rerun with --force to rebuild them."
             )
 
-        records, duplicates_removed = deduplicate_records(load_dataset(args.data_dir))
+        records, duplicates = deduplicate_records(load_dataset(args.data_dir))
         splits = split_records(records, seed=args.seed)
         split_counts = write_split_manifests(
             splits,
@@ -69,24 +82,36 @@ def main() -> None:
             args.manifest_dir,
         )
         manifest_metadata = {
-            "schema_version": 1,
+            "schema_version": MANIFEST_SCHEMA_VERSION,
             "split_seed": args.seed,
-            "duplicate_images_removed": len(duplicates_removed),
+            "duplicate_images_removed": len(duplicates),
             "duplicate_annotation_conflicts": dict(
-                Counter(duplicate.reason for duplicate in duplicates_removed)
+                Counter(duplicate.reason for duplicate in duplicates)
             ),
             "split_counts": split_counts,
         }
         write_duplicate_manifest(
-            duplicates_removed,
+            duplicates,
             args.data_dir,
             args.manifest_dir,
         )
+        duplicates_removed_count = len(duplicates)
         metadata_path = args.manifest_dir / "metadata.json"
         metadata_path.write_text(
             json.dumps(manifest_metadata, indent=2) + "\n",
             encoding="utf-8",
         )
+
+    links_created = create_dataset_symlinks(
+        splits,
+        args.data_dir,
+        args.symlink_dir,
+        force=args.force,
+    )
+    print(
+        f"Created {links_created} absolute symlinks under "
+        f"{args.symlink_dir} (images and source XMLs)"
+    )
 
     records = [record for split_name in SPLIT_NAMES for record in splits[split_name]]
     layouts = Counter()
@@ -98,7 +123,7 @@ def main() -> None:
         box_areas.append(record.width * record.height)
 
     report = {
-        "annotation_count": len(records) + (duplicates_removed or 0),
+        "annotation_count": len(records) + duplicates_removed_count,
         "unique_images": len(records),
         "duplicate_images_removed": manifest_metadata.get("duplicate_images_removed"),
         "duplicate_annotation_conflicts": manifest_metadata.get(

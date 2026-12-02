@@ -1,1 +1,1 @@
-The dataset is collecetd form https://www.kaggle.com/datasets/saisirishan/indian-vehicle-dataset/data
+The dataset is collecetd form https://www.kaggle.com/datasets/saisirishan/indian-vehicle-datasets/data

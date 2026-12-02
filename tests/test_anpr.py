@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from anpr.dataset import (
     DatasetRecord,
+    create_dataset_symlinks,
     deduplicate_records,
     load_split_manifests,
     parse_annotation,
@@ -29,6 +30,7 @@ class DatasetTests(unittest.TestCase):
             xml.write_text(
                 """
                 <annotation><filename>sample.jpg</filename>
+                <size><width>120</width><height>60</height></size>
                 <object><name>MH12AB1234</name><bndbox>
                 <xmin>10</xmin><ymin>20</ymin><xmax>110</xmax><ymax>50</ymax>
                 </bndbox></object></annotation>
@@ -40,6 +42,8 @@ class DatasetTests(unittest.TestCase):
             assert record is not None
             self.assertEqual(record.plate_text, "MH12AB1234")
             self.assertEqual(record.width, 100)
+            self.assertEqual(record.annotation_path, xml)
+            self.assertEqual((record.image_width, record.image_height), (120, 60))
 
     def test_iou(self) -> None:
         first = (0, 0, 10, 10)
@@ -70,7 +74,19 @@ class DatasetTests(unittest.TestCase):
             image_path = data_dir / "State-wise_OLX" / "MH" / "MH1.jpg"
             image_path.parent.mkdir(parents=True)
             image_path.write_bytes(b"image-bytes")
-            record = DatasetRecord(image_path, "MH12AB1234", 1, 2, 20, 10)
+            annotation_path = image_path.with_suffix(".xml")
+            annotation_path.write_text("<annotation />", encoding="utf-8")
+            record = DatasetRecord(
+                image_path,
+                "MH12AB1234",
+                1,
+                2,
+                20,
+                10,
+                annotation_path=annotation_path,
+                image_width=120,
+                image_height=60,
+            )
             manifest_dir = root / "manifests"
 
             write_split_manifests(
@@ -82,14 +98,72 @@ class DatasetTests(unittest.TestCase):
 
             self.assertEqual(loaded["train"][0].image_path, image_path.resolve())
             self.assertEqual(loaded["train"][0].plate_text, record.plate_text)
+            self.assertEqual(
+                loaded["train"][0].annotation_path,
+                annotation_path.resolve(),
+            )
+            self.assertEqual(
+                (
+                    loaded["train"][0].image_width,
+                    loaded["train"][0].image_height,
+                ),
+                (120, 60),
+            )
             self.assertEqual(loaded["val"], [])
             self.assertEqual(loaded["test"], [])
             self.assertEqual(
                 (manifest_dir / "train.csv")
                 .read_text(encoding="utf-8")
                 .splitlines()[1],
-                "State-wise_OLX/MH/MH1.jpg,MH12AB1234,1,2,20,10",
+                "State-wise_OLX/MH/MH1.jpg,MH12AB1234,1,2,20,10,"
+                "State-wise_OLX/MH/MH1.xml,120,60",
             )
+
+    def test_analysis_creates_idempotent_absolute_image_and_xml_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            image_path = data_dir / "images" / "sample.jpg"
+            annotation_path = data_dir / "annotations" / "sample.xml"
+            image_path.parent.mkdir(parents=True)
+            annotation_path.parent.mkdir(parents=True)
+            image_path.write_bytes(b"image-bytes")
+            annotation_path.write_text("<annotation />", encoding="utf-8")
+            record = DatasetRecord(
+                image_path,
+                "MH12AB1234",
+                1,
+                2,
+                20,
+                10,
+                annotation_path=annotation_path,
+            )
+            link_root = root / "dataset" / "images"
+            splits = {"train": [record], "val": [], "test": []}
+
+            created = create_dataset_symlinks(splits, data_dir, link_root)
+            image_link = link_root / "train" / "images" / "sample.jpg"
+            annotation_link = link_root / "train" / "annotations" / "sample.xml"
+
+            self.assertEqual(created, 2)
+            self.assertTrue(image_link.is_symlink())
+            self.assertTrue(annotation_link.is_symlink())
+            self.assertEqual(image_link.resolve(), image_path.resolve())
+            self.assertEqual(annotation_link.resolve(), annotation_path.resolve())
+            self.assertEqual(create_dataset_symlinks(splits, data_dir, link_root), 0)
+
+            moved_splits = {"train": [], "val": [record], "test": []}
+            self.assertEqual(
+                create_dataset_symlinks(
+                    moved_splits,
+                    data_dir,
+                    link_root,
+                    force=True,
+                ),
+                2,
+            )
+            self.assertFalse(image_link.is_symlink())
+            self.assertTrue((link_root / "val" / "images" / "sample.jpg").is_symlink())
 
     def test_deduplicate_records_removes_identical_images(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
