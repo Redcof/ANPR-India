@@ -18,6 +18,49 @@ class IndianPlateNormalizer:
     DIPLOMATIC_REGEX: ClassVar[re.Pattern[str]] = re.compile(
         r"^[0-9]{1,3}(?:CD|CC|UN)[0-9]{1,4}$"
     )
+    # List of 28 States and 8 Union Territories codes
+    VALID_STATE_CODES: ClassVar[frozenset[str]] = frozenset(
+        {
+            "AN",
+            "AP",
+            "AR",
+            "AS",
+            "BR",
+            "CG",
+            "CH",
+            "DD",
+            "DL",
+            "DN",
+            "GA",
+            "GJ",
+            "HP",
+            "HR",
+            "JH",
+            "JK",
+            "KA",
+            "KL",
+            "LA",
+            "LD",
+            "MH",
+            "ML",
+            "MN",
+            "MP",
+            "MZ",
+            "NL",
+            "OD",
+            "OR",
+            "PB",
+            "PY",
+            "RJ",
+            "SK",
+            "TN",
+            "TR",
+            "TS",
+            "UK",
+            "UP",
+            "WB",
+        }
+    )
 
     # Mapping dictionaries for OCR correction
     DICT_CHAR_TO_INT: ClassVar[dict[str, str]] = {
@@ -100,6 +143,9 @@ class IndianPlateNormalizer:
 
     def _try_standard(self, plate: str) -> str | None:
         """Use-Case 3: Standard State/UT Plate (e.g., KA01AB1234, DL1C1234)"""
+        state = self._to_letters(plate[:2])
+        if state not in self.VALID_STATE_CODES:
+            return None
         if not (8 <= len(plate) <= 11):
             return None
 
