@@ -26,7 +26,7 @@ class ANPRPipeline:
     def __init__(
         self,
         plate_model: str | Path,
-        vehicle_model: str | Path = "yolo11n.pt",
+        vehicle_model: str | Path = "yolo26n.pt",
     ) -> None:
         try:
             from ultralytics import YOLO

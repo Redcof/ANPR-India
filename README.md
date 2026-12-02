@@ -168,7 +168,7 @@ images:
 ```bash
 python3 scripts/train.py \
   --data datasets/data.yaml \
-  --model yolo11n.pt \
+  --model yolo26n.pt \
   --epochs 100
 ```
 
@@ -198,7 +198,7 @@ Train from the generated config:
 ```bash
 python3 scripts/train.py \
   --data datasets/data.yaml \
-  --model yolo11n.pt \
+  --model yolo26n.pt \
   --epochs 100
 ```
 
@@ -225,7 +225,7 @@ After exporting and reviewing vehicle labels:
 ```bash
 python3 scripts/train.py \
   --data datasets/data.yaml \
-  --model yolo11n.pt \
+  --model yolo26n.pt \
   --epochs 100 \
   --image-size 640 \
   --batch 16 \
@@ -249,7 +249,7 @@ Example:
 ```bash
 python3 scripts/train.py \
   --data datasets/data.yaml \
-  --model yolo11n.pt \
+  --model yolo26n.pt \
   --epochs 100 \
   --experiment-name india-anpr \
   --run-name yolo11n-baseline
@@ -284,6 +284,23 @@ python3 scripts/evaluate.py \
   --predictions reports/predictions.json \
   --output reports/evaluation.json
 ```
+
+## Choosing model
+
+### Edge-Tier YOLO Comparison (`n` & `s` Variants at 640×640)
+
+- **`↓` (Lower is better):** Fewer parameters (smaller memory footprint) and fewer FLOPs (lower compute per frame).
+- **`↑` (Higher is better):** Higher COCO mAP 50-95 (stronger detection accuracy and localization).
+
+| Model Variant | Params (`↓` Lower is better) | FLOPs (`↓` Lower is better) | COCO mAP 50-95 (`↑` Higher is better) | Post-Processing / Export Design | Jetson Multi-Stream Fit |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **YOLO26n** | `2.4M` | `5.4B` | `40.9` *(40.1 NMS-free)* | NMS-free end-to-end + DFL removed (eliminates CPU NMS bottlenecks) | **Top Pick for Multi-Stream:** Lowest compute cost per stream with zero CPU NMS overhead. |
+| **YOLO26s** | `~9.5M` | `~20.7B` | `~48.6` | NMS-free end-to-end + DFL removed; highest accuracy in the edge bracket | **Top Pick for Single/Dual-Stream ANPR:** Best small-plate recall without NMS latency spikes. |
+| **YOLO11n** | `2.6M` | `6.5B` | `39.5` | Anchor-free + C3k2/C2PSA blocks; requires standard NMS | **Strong Proven Baseline:** Mature DeepStream & TensorRT FP16/INT8 tooling. |
+| **YOLO11s** | `9.4M` | `21.5B` | `47.0` | C3k2 + C2PSA attention for small objects; requires NMS | **Proven ANPR Sweet Spot:** Reliable small-plate detection when 1–2 streams are active. |
+| **YOLOv10n / s** | `2.3M / 7.2M` | `6.7B / 21.6B` | `38.5 / 46.3` | First NMS-free dual-assignment YOLO design | Good low-latency option, though largely superseded by **YOLO26n/s**. |
+| **YOLOv8n / s** | `3.2M / 11.2M` | `8.7B / 28.6B` | `37.3 / 44.9` | Classic C2f backbone + DFL head + external NMS | **Legacy Compatibility:** Highest params/FLOPs for lower mAP; use only for legacy stacks. |
+| **YOLO12n / s** | `~2.6M / 9.3M` | `~6.5B / 21.5B` | `~40.6 / 48.0` | Heavy Area-Attention layers in backbone | **Avoid on Jetson:** Attention ops increase memory bandwidth pressure and slow edge throughput. |
 
 ## NVIDIA Jetson Orin NX deployment
 
