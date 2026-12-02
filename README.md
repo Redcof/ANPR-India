@@ -1,0 +1,250 @@
+# Indian Automatic Number Plate Recognition
+
+This project provides a reproducible ANPR research pipeline for the supplied Indian
+vehicle dataset. It separates plate detection, OCR, data analysis, evaluation,
+and deployment concerns.
+
+## Assignment coverage
+
+| Requirement | Implementation |
+|---|---|
+| Dataset | Existing Indian OLX and Google image data under `data/` |
+| Vehicle, plate, and OCR | YOLO vehicle/plate stages plus EasyOCR in `anpr/pipeline.py` |
+| One-line/two-line plates | Geometry-assisted layout classification and separate result reporting |
+| Training/testing | YOLO export and training scripts |
+| Data analysis | `scripts/analyze_dataset.py` |
+| Interactive data analysis | FiftyOne dataset, saved views, and App |
+| Model architecture | Documented below and in `docs/` |
+| Performance metrics | IoU, exact OCR match, character accuracy |
+| Code quality | Modular package, type hints, docstrings, unittest cases |
+| Deployment target | NVIDIA Jetson Orin NX / TensorRT export guidance |
+
+## Project layout
+
+The installable Python package lives under `src/anpr/`. Top-level `scripts/`
+contains command-line workflows, `tests/` contains automated checks, and
+`data/`, `datasets/`, and `reports/` hold input and generated artifacts.
+
+## Dataset facts
+
+The source README identifies a Kaggle Indian vehicle dataset. It contains 1,697
+Pascal VOC XML annotations across the Google and state-wise subsets. The parser
+resolves 1,696 images; `State-wise_OLX/MH/MH5.xml` has no resolved image file.
+Its annotations name a complete plate string instead of conventional class names
+such as `license_plate`.
+
+Important limitations:
+
+- The XML files contain plate boxes, not vehicle boxes. Vehicle detection therefore
+  requires a separate vehicle dataset or generated weak labels.
+- Layout is not labelled. `two_line` is a conservative aspect-ratio proxy
+  (`width / height < 2.0`) and must be replaced with real labels for reliable work.
+- Plate strings include typo-like values and duplicate OCR noise.
+- Train/validation/test splitting is identity-based: each known plate string is
+  assigned to only one split.
+
+## Setup
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install uv
+uv pip install -r requirements.txt
+uv pip install -e .
+python -m unittest discover -s tests -v
+```
+
+Install and run the scripts from the project root.
+
+## Dataset analysis
+
+```bash
+python3 scripts/analyze_dataset.py \
+  --data-dir data \
+  --output reports/dataset_analysis.json
+```
+
+This report contains annotation count, unique plate count, size extremes,
+layout proxy counts, and dataset limitations.
+
+## FiftyOne data-driven workflow
+
+FiftyOne provides the single analysis view for source data, splits, layouts,
+ground-truth boxes, OCR outputs, and hard cases.
+
+Create and persist the FiftyOne dataset:
+
+```bash
+python3 scripts/fiftyone_workflow.py create \
+  --data-dir data \
+  --dataset-name india_anpr
+```
+
+Inspect dataset totals and split counts:
+
+```bash
+python3 scripts/fiftyone_workflow.py summary \
+  --dataset-name india_anpr
+```
+
+Launch the interactive App:
+
+```bash
+python3 scripts/fiftyone_workflow.py app \
+  --dataset-name india_anpr
+```
+
+After inference, attach predictions and hard-case tags:
+
+```bash
+python3 scripts/evaluate.py \
+  --data-dir data \
+  --predictions reports/predictions.json \
+  --fiftyone-dataset india_anpr \
+  --output reports/evaluation.json
+```
+
+This adds OCR text, OCR confidence, exact-match status, character accuracy,
+normalized predicted boxes, `hard_case` tags, and saved views for:
+
+- missing predictions
+- low-confidence OCR
+- OCR mismatches
+- one-line/two-line layout mismatches
+
+Use the App filters for image metadata, aspect ratio, box area, split, layout,
+confidence, and character accuracy. Tag selected samples as add-to-training or
+data-review; those decisions can be reviewed and re-exported.
+
+## Training and testing from FiftyOne
+
+Export the curated FiftyOne splits directly to the YOLO layout:
+
+```bash
+python3 scripts/export_yolo.py \
+  --fiftyone-dataset india_anpr \
+  --output-dir datasets/yolo
+```
+
+The export uses the `ground_truth` field and `split` field in FiftyOne. Train and
+test only after reviewing the exported split and excluding accidental duplicate
+images:
+
+```bash
+python3 scripts/train.py \
+  --data datasets/yolo/data.yaml \
+  --model yolo11n.pt \
+  --epochs 100
+```
+
+For a hard-case retraining loop:
+
+1. Run test inference and attach predictions to FiftyOne.
+2. Open the `india_anpr_hard_cases` saved view.
+3. Correct labels or remove invalid samples.
+4. Tag useful corrected samples with `add_to_training`.
+5. Re-export a reviewable dataset and retrain.
+
+## YOLO plate export
+
+```bash
+python3 scripts/export_yolo.py \
+  --data-dir data \
+  --output-dir datasets/yolo
+```
+
+The exporter creates train/val/test folders and one YOLO label per plate box.
+The source uses absolute image dimensions, so it converts boxes to normalized
+YOLO coordinates. Update `datasets/yolo/data.yaml` path to the absolute export
+directory if it differs from this project.
+
+## Model selection
+
+The recommended implementation is a two-stage system:
+
+1. **Vehicle detection:** YOLO11 nano or YOLO11 small. Nano is the default for
+   edge latency; small is preferable if accuracy is more important than FPS.
+2. **Plate detection:** YOLO11 nano or YOLO11 small, trained only on plate boxes.
+3. **OCR:** EasyOCR for a readable open-source baseline. For production, a
+   TensorRT-optimized CRNN or an Oriented OCR model is preferable.
+
+A single end-to-end detector is possible, but separate stages make plate crops,
+one-line/two-line handling, OCR confidence, and failure diagnosis easier.
+
+The existing plate annotations should not be treated as a vehicle-ground-truth
+dataset. Before training, add vehicle boxes or merge a labelled vehicle dataset.
+
+## Training
+
+After exporting and reviewing vehicle labels:
+
+```bash
+python3 scripts/train.py \
+  --data datasets/yolo/data.yaml \
+  --model yolo11n.pt \
+  --epochs 100 \
+  --image-size 640 \
+  --batch 16 \
+  --device 0
+```
+
+Use held-out test data only after model and hyperparameter selection is complete.
+
+## Evaluation
+
+Report these metrics separately:
+
+- Detection precision and recall at plate IoU thresholds of 0.50 and 0.75.
+- Mean Average Precision at `0.50:0.95`.
+- Exact plate-match accuracy after removing spaces and punctuation.
+- Character accuracy and character error rate.
+- OCR accuracy split by one-line and two-line plate layouts.
+- Latency, throughput, and GPU memory on the Orin NX.
+
+The OCR evaluator consumes a JSON prediction list:
+
+```json
+[{"image": "image.jpg", "text": "MH12AB1234", "layout": "one_line"}]
+```
+
+```bash
+python3 scripts/evaluate.py \
+  --data-dir data \
+  --predictions reports/predictions.json \
+  --output reports/evaluation.json
+```
+
+## NVIDIA Jetson Orin NX deployment
+
+The intended deployment format is TensorRT:
+
+```bash
+python3 - <<'PY'
+from ultralytics import YOLO
+model = YOLO("runs/plate-yolo11/weights/best.pt")
+model.export(format="engine", imgsz=640, half=True, device=0)
+PY
+```
+
+Then benchmark:
+
+```bash
+python3 - <<'PY'
+from ultralytics import YOLO
+model = YOLO("runs/plate-yolo11/weights/best.engine")
+model.val(data="datasets/yolo/data.yaml", imgsz=640, half=True)
+PY
+```
+
+Record JetPack version, power mode, device clock state, batch size, image size,
+and average/p95 FPS. On Orin NX, start with FP16 and a nano model, then compare
+against small variants.
+
+## Reproducibility and quality
+
+- Fixed random seed for grouped splitting.
+- Identity-level splitting prevents memorized plate strings from crossing splits.
+- Unit tests cover XML parsing, normalization, character accuracy, and IoU.
+- The pipeline uses lazy imports for optional GPU libraries.
+- Run PEP 8 formatting with a formatter/linter and keep generated reports out of
+  source control if they are environment-specific.

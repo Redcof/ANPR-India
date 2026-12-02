@@ -1,0 +1,98 @@
+{
+  "annotation_count": 1695,
+  "unique_plate_strings": 982,
+  "duplicate_plate_strings": 219,
+  "layout_proxy": {
+    "one_line": 1577,
+    "two_line": 118
+  },
+  "most_common_plates": [
+    [
+      "MH47Y1124",
+      41
+    ],
+    [
+      "MH02BT6482",
+      41
+    ],
+    [
+      "MH02DS9365",
+      34
+    ],
+    [
+      "MH03CS6266",
+      27
+    ],
+    [
+      "MH02BQ9628",
+      20
+    ],
+    [
+      "MH02ER9194",
+      19
+    ],
+    [
+      "RJ27TC0530",
+      18
+    ],
+    [
+      "MH01AU0059",
+      17
+    ],
+    [
+      "MH4705851",
+      17
+    ],
+    [
+      "MH03BS4060",
+      16
+    ],
+    [
+      "MH02DN8718",
+      14
+    ],
+    [
+      "MH01AX3070",
+      13
+    ],
+    [
+      "MH01AV7461",
+      12
+    ],
+    [
+      "MH47AV6753",
+      11
+    ],
+    [
+      "MH02EE8407",
+      11
+    ],
+    [
+      "MH02DW8021",
+      11
+    ],
+    [
+      "MH05DS8679",
+      10
+    ],
+    [
+      "MH03CP1328",
+      10
+    ],
+    [
+      "MH01DT1917",
+      10
+    ],
+    [
+      "MH01CT9150",
+      9
+    ]
+  ],
+  "minimum_box_area": 312,
+  "maximum_box_area": 2431800,
+  "limitations": [
+    "No vehicle bounding boxes are present.",
+    "Plate layout is inferred by bbox aspect ratio; it is not an annotation.",
+    "Several plate strings contain OCR-like noise and should be cleaned."
+  ]
+}
