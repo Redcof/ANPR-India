@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 from PIL import Image
+from tqdm.auto import tqdm
 
 from anpr.dataset import load_dataset, split_records
 
@@ -18,7 +19,7 @@ def export_split(output_dir: Path, name: str, records: list) -> None:
     image_dir.mkdir(parents=True, exist_ok=True)
     label_dir.mkdir(parents=True, exist_ok=True)
 
-    for record in records:
+    for record in tqdm(records, desc=f"Exporting {name}", unit="image"):
         with Image.open(record.image_path) as image:
             width, height = image.size
         destination = image_dir / record.image_path.name

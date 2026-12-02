@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from PIL import Image
+from tqdm.auto import tqdm
 
 from .dataset import DatasetRecord, classify_layout
 from .evaluation import character_accuracy, normalize_plate
@@ -37,7 +38,7 @@ def create_dataset(
 
     samples = []
     record_counts = {"train": 0, "val": 0, "test": 0}
-    for record in records:
+    for record in tqdm(records, desc="Building FiftyOne samples", unit="image"):
         resolved = str(record.image_path.resolve())
         if not record.image_path.is_file():
             continue
@@ -101,7 +102,11 @@ def add_prediction_results(
     dataset = fo.load_dataset(dataset_name)
     predictions = json.loads(predictions_path.read_text(encoding="utf-8"))
     predictions_by_file: dict[str, list[dict]] = {}
-    for prediction in predictions:
+    for prediction in tqdm(
+        predictions,
+        desc="Indexing predictions",
+        unit="prediction",
+    ):
         file_name = Path(str(prediction["image"])).name
         predictions_by_file.setdefault(file_name, []).append(prediction)
 
@@ -109,7 +114,12 @@ def add_prediction_results(
     character_scores: list[float] = []
     hard_case_ids: list[str] = []
 
-    for sample in dataset:
+    for sample in tqdm(
+        dataset,
+        total=len(dataset),
+        desc="Analyzing FiftyOne samples",
+        unit="image",
+    ):
         expected = str(sample.get_field("plate_text"))
         prediction_items = predictions_by_file.get(
             Path(sample.filepath).name,

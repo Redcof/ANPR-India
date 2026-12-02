@@ -45,6 +45,9 @@ Important limitations:
 
 ## Setup
 
+Use Python 3.10–3.12 for the FiftyOne dependency stack. Python 3.13+ is not
+supported by the pinned FiftyOne/ETA versions.
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -55,6 +58,14 @@ python -m unittest discover -s tests -v
 ```
 
 Install and run the scripts from the project root.
+
+### FiftyOne import error on Python 3.15
+
+FiftyOne 1.22.1 currently requires `voxel51-eta` 0.17, whose distribution
+metadata omits the legacy `Author` field accessed by ETA at import time. This
+project pins FiftyOne 1.19.0 with ETA 0.16.0, which retains that field. Use the
+Python 3.12 environment above and reinstall requirements; do not try to repair
+the current Python 3.15 environment by editing installed package files.
 
 ## Dataset analysis
 

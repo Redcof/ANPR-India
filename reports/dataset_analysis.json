@@ -3,16 +3,16 @@
   "unique_plate_strings": 982,
   "duplicate_plate_strings": 219,
   "layout_proxy": {
-    "one_line": 1577,
-    "two_line": 118
+    "two_line": 118,
+    "one_line": 1577
   },
   "most_common_plates": [
     [
-      "MH47Y1124",
+      "MH02BT6482",
       41
     ],
     [
-      "MH02BT6482",
+      "MH47Y1124",
       41
     ],
     [
@@ -64,16 +64,12 @@
       11
     ],
     [
-      "MH02EE8407",
-      11
-    ],
-    [
       "MH02DW8021",
       11
     ],
     [
-      "MH05DS8679",
-      10
+      "MH02EE8407",
+      11
     ],
     [
       "MH03CP1328",
@@ -81,6 +77,10 @@
     ],
     [
       "MH01DT1917",
+      10
+    ],
+    [
+      "MH05DS8679",
       10
     ],
     [

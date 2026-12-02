@@ -7,6 +7,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from tqdm.auto import tqdm
+
 from anpr.dataset import load_dataset, split_records
 from anpr.evaluation import character_accuracy, normalize_plate
 
@@ -29,7 +31,11 @@ def main() -> None:
     predictions = json.loads(args.predictions.read_text(encoding="utf-8"))
     test_records = split_records(load_dataset(args.data_dir), seed=42)["test"]
     expected_by_image = {}
-    for record in test_records:
+    for record in tqdm(
+        test_records,
+        desc="Indexing test labels",
+        unit="image",
+    ):
         expected_by_image.setdefault(record.image_path.name, []).append(
             record.plate_text
         )
@@ -37,7 +43,11 @@ def main() -> None:
     exact = 0
     character_scores = []
     layout_results = Counter()
-    for prediction in predictions:
+    for prediction in tqdm(
+        predictions,
+        desc="Evaluating predictions",
+        unit="prediction",
+    ):
         image_name = Path(prediction["image"]).name
         expected_values = expected_by_image.get(image_name, [])
         predicted = prediction["text"]

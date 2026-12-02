@@ -1,0 +1,24 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Run: analyze_dataset.py",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/scripts/analyze_dataset.py",
+            "console": "integratedTerminal",
+            "args": "--data-dir data --output reports/dataset_analysis.json"
+        },
+                {
+            "name": "Run: fiftyone_workflow.py create",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/scripts/fiftyone_workflow.py",
+            "console": "integratedTerminal",
+            "args": "create"
+        }
+    ]
+}

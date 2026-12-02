@@ -1,0 +1,12 @@
+README.md
+pyproject.toml
+src/anpr/__init__.py
+src/anpr/dataset.py
+src/anpr/evaluation.py
+src/anpr/fiftyone_bridge.py
+src/anpr/pipeline.py
+src/india_anpr.egg-info/PKG-INFO
+src/india_anpr.egg-info/SOURCES.txt
+src/india_anpr.egg-info/dependency_links.txt
+src/india_anpr.egg-info/top_level.txt
+tests/test_anpr.py

@@ -5,8 +5,9 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from anpr.dataset import parse_annotation
+from anpr.dataset import DatasetRecord, parse_annotation, split_records
 from anpr.evaluation import character_accuracy, intersection_over_union, normalize_plate
 from anpr.fiftyone_bridge import add_prediction_results
 
@@ -38,6 +39,23 @@ class DatasetTests(unittest.TestCase):
         second = (5, 5, 15, 15)
         self.assertAlmostEqual(intersection_over_union(first, second), 25 / 175)
 
+    def test_split_records_keeps_plate_identities_together(self) -> None:
+        records = [
+            DatasetRecord(Path(f"{index}.jpg"), plate, 0, 0, 10, 5)
+            for index, plate in enumerate(["AA111", "AA111", "BB222", "CC333", "DD444"])
+        ]
+
+        splits = split_records(records, seed=7)
+
+        self.assertEqual(sum(map(len, splits.values())), len(records))
+        for plate in {record.plate_text for record in records}:
+            containing_splits = [
+                split_name
+                for split_name, split in splits.items()
+                if any(record.plate_text == plate for record in split)
+            ]
+            self.assertEqual(len(containing_splits), 1)
+
 
 class EvaluationTests(unittest.TestCase):
     def test_normalization(self) -> None:
@@ -53,12 +71,11 @@ class EvaluationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             predictions = Path(directory) / "predictions.json"
             predictions.write_text("[]", encoding="utf-8")
-            try:
+            with (
+                patch.dict("sys.modules", {"fiftyone": None}),
+                self.assertRaisesRegex(RuntimeError, "FiftyOne"),
+            ):
                 add_prediction_results("india_anpr", predictions)
-            except RuntimeError as exc:
-                self.assertIn("FiftyOne", str(exc))
-            except ModuleNotFoundError:
-                pass
 
 
 if __name__ == "__main__":

@@ -7,6 +7,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
+from tqdm.auto import tqdm
+
 
 @dataclass(frozen=True)
 class DatasetRecord:
@@ -75,7 +77,11 @@ def parse_annotation(xml_path: Path) -> DatasetRecord | None:
 def load_dataset(data_dir: Path) -> list[DatasetRecord]:
     """Load all resolvable plate annotations below a directory."""
     records = []
-    for xml_path in sorted(data_dir.rglob("*.xml")):
+    for xml_path in tqdm(
+        data_dir.rglob("*.xml"),
+        desc="Loading annotations",
+        unit="xml",
+    ):
         record = parse_annotation(xml_path)
         if record is not None and record.image_path.is_file():
             records.append(record)
@@ -99,15 +105,17 @@ def split_records(
 ) -> dict[str, list[DatasetRecord]]:
     """Split records by image to prevent the same identity spanning splits."""
     grouped: dict[str, list[DatasetRecord]] = {}
-    for record in records:
+    for record in tqdm(records, desc="Grouping plates", unit="image"):
         grouped.setdefault(record.plate_text, []).append(record)
 
     groups = list(grouped.values())
     random.Random(seed).shuffle(groups)
     train_end = int(len(groups) * train_ratio)
     val_end = train_end + int(len(groups) * val_ratio)
-    return {
-        "train": [r for g in groups[:train_end] for r in g],
-        "val": [r for g in groups[train_end:val_end] for r in g],
-        "test": [r for g in groups[val_end:] for r in g],
-    }
+    split_records = {"train": [], "val": [], "test": []}
+    for index, group in enumerate(tqdm(groups, desc="Assigning splits", unit="plate")):
+        split_name = (
+            "train" if index < train_end else "val" if index < val_end else "test"
+        )
+        split_records[split_name].extend(group)
+    return split_records
