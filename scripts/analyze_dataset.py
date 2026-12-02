@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from collections import Counter
 from pathlib import Path
 
@@ -21,9 +22,13 @@ from anpr.dataset import (
     write_duplicate_manifest,
     write_split_manifests,
 )
+from anpr.logging_config import configure_logging
+
+logger = logging.getLogger(__name__)
 
 
 def main() -> None:
+    configure_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument(
@@ -66,7 +71,7 @@ def main() -> None:
             )
         splits = load_split_manifests(args.manifest_dir, args.data_dir)
         duplicates_removed_count = manifest_metadata.get("duplicate_images_removed", 0)
-        print(f"Using cached split manifests from {args.manifest_dir}")
+        logger.info("Using cached split manifests from %s", args.manifest_dir)
     else:
         if not args.force and any(existing_manifests):
             raise SystemExit(
@@ -108,9 +113,10 @@ def main() -> None:
         args.symlink_dir,
         force=args.force,
     )
-    print(
-        f"Created {links_created} absolute symlinks under "
-        f"{args.symlink_dir} (images and source XMLs)"
+    logger.info(
+        "Created %d absolute symlinks under %s (images and source XMLs)",
+        links_created,
+        args.symlink_dir,
     )
 
     records = [record for split_name in SPLIT_NAMES for record in splits[split_name]]
@@ -147,7 +153,7 @@ def main() -> None:
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(report, indent=2))
+    logger.info("Dataset analysis report:\n%s", json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

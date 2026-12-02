@@ -4,4 +4,9 @@ __pycache__
 *.pyc
 /assignment.txt
 .ruff_cache
+/mlflow.db
+/mlflow.db-shm
+/mlflow.db-wal
+/mlruns/
+/mlartifacts/
 src/india_anpr.egg-info

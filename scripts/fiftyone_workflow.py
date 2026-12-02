@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 
 from anpr.dataset import SPLIT_NAMES, load_split_manifests
+from anpr.logging_config import configure_logging
+
+logger = logging.getLogger(__name__)
 
 
 def main() -> None:
+    configure_logging()
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -59,12 +64,18 @@ def main() -> None:
             dataset_name=args.dataset_name,
             replace_existing=args.replace,
         )
-        print(json.dumps({"dataset": args.dataset_name, "counts": counts}, indent=2))
+        logger.info(
+            "FiftyOne dataset created:\n%s",
+            json.dumps({"dataset": args.dataset_name, "counts": counts}, indent=2),
+        )
     elif args.command == "add-predictions":
         metrics = add_prediction_results(args.dataset_name, args.predictions)
-        print(json.dumps(metrics, indent=2))
+        logger.info("Prediction evaluation:\n%s", json.dumps(metrics, indent=2))
     elif args.command == "summary":
-        print(json.dumps(summarize(args.dataset_name), indent=2))
+        logger.info(
+            "FiftyOne dataset summary:\n%s",
+            json.dumps(summarize(args.dataset_name), indent=2),
+        )
     elif args.command == "app":
         launch_app(args.dataset_name)
 

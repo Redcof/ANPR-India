@@ -53,10 +53,13 @@ uv venv --python 3.12 /tmp/anpr312
 source /tmp/anpr312/bin/activate
 uv pip install -r requirements.txt
 uv pip install -e .
-python -c "import fiftyone as fo; print(fo.__version__)"
+python -m pip show fiftyone
 ```
 
 Install and run the scripts from the project root.
+
+Command-line status messages use Python's standard logging at `INFO` level and
+are written to stderr; long-running work keeps its `tqdm` progress bars.
 
 ### FiftyOne import error on Python 3.15
 
@@ -155,7 +158,7 @@ Export the curated FiftyOne splits directly to the YOLO layout:
 ```bash
 python3 scripts/export_yolo.py \
   --fiftyone-dataset india_anpr \
-  --output-dir datasets/yolo
+  --output-dir datasets
 ```
 
 The export uses the `ground_truth` field and `split` field in FiftyOne. Train and
@@ -164,7 +167,7 @@ images:
 
 ```bash
 python3 scripts/train.py \
-  --data datasets/yolo/data.yaml \
+  --data datasets/data.yaml \
   --model yolo11n.pt \
   --epochs 100
 ```
@@ -183,12 +186,13 @@ For a hard-case retraining loop:
 python3 scripts/export_yolo.py \
   --data-dir data \
   --manifest-dir datasets/manifests \
-  --output-dir dataset
+  --output-dir datasets
 ```
 
 The exporter reads the cached CSV splits, preserves relative source subfolders,
-and writes YOLO labels and `datasets/data.yaml`. Images are the absolute symlinks
-created during analysis, so this step does not make image copies or rescan XML.
+and writes YOLO labels and `datasets/data.yaml`. Images are the absolute
+symlinks created during analysis, so this step does not make image copies or
+rescan XML.
 Train from the generated config:
 
 ```bash
@@ -229,6 +233,33 @@ python3 scripts/train.py \
 ```
 
 Use held-out test data only after model and hyperparameter selection is complete.
+
+## MLflow experiment tracking
+
+Training and evaluation runs are recorded in the local SQLite database
+`mlflow.db` by default under the `india-anpr` experiment. Training logs its
+hyperparameters, per-epoch and final metrics, `results.csv`, and the best
+checkpoint. Evaluation logs aggregate OCR metrics and the evaluation report.
+No dataset images or prediction files are uploaded as MLflow artifacts.
+
+Choose another experiment or tracking server with `--experiment-name` and
+`--tracking-uri`, or set `MLFLOW_EXPERIMENT_NAME` and `MLFLOW_TRACKING_URI`.
+Example:
+
+```bash
+python3 scripts/train.py \
+  --data datasets/data.yaml \
+  --model yolo11n.pt \
+  --epochs 100 \
+  --experiment-name india-anpr \
+  --run-name yolo11n-baseline
+```
+
+View local runs in the browser:
+
+```bash
+mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
 
 ## Evaluation
 
@@ -272,7 +303,7 @@ Then benchmark:
 python3 - <<'PY'
 from ultralytics import YOLO
 model = YOLO("runs/plate-yolo11/weights/best.engine")
-model.val(data="datasets/yolo/data.yaml", imgsz=640, half=True)
+model.val(data="datasets/data.yaml", imgsz=640, half=True)
 PY
 ```
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from tqdm.auto import tqdm
 
 from .dataset import DatasetRecord, classify_layout
 from .evaluation import character_accuracy, normalize_plate
+
+logger = logging.getLogger(__name__)
 
 
 def create_dataset(
@@ -228,9 +231,9 @@ def launch_app(dataset_name: str) -> None:
         raise RuntimeError(
             "FiftyOne is not installed. Run pip install -r requirements.txt"
         ) from exc
-    print("Loading dataset:", dataset_name)
+    logger.info("Loading dataset: %s", dataset_name)
     dataset = fo.load_dataset(dataset_name)
-    print("launch UI")
+    logger.info("Launching FiftyOne App")
     session = fo.launch_app(dataset, port=8090)
-    print("FiftyOne App session URL:", session.url)
+    logger.info("FiftyOne App session URL: %s", session.url)
     session.wait(-1)

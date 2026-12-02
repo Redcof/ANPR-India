@@ -18,6 +18,7 @@ from anpr.dataset import (
 )
 from anpr.evaluation import character_accuracy, intersection_over_union, normalize_plate
 from anpr.fiftyone_bridge import add_prediction_results
+from anpr.mlflow_tracking import scalar_metrics
 
 
 class DatasetTests(unittest.TestCase):
@@ -203,6 +204,19 @@ class EvaluationTests(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "FiftyOne"),
             ):
                 add_prediction_results("india_anpr", predictions)
+
+    def test_mlflow_metrics_include_only_finite_numeric_scalars(self) -> None:
+        metrics = scalar_metrics(
+            {
+                "precision": 0.75,
+                "count": 3,
+                "enabled": True,
+                "description": "ignored",
+                "not_finite": float("nan"),
+            }
+        )
+
+        self.assertEqual(metrics, {"precision": 0.75, "count": 3.0})
 
 
 if __name__ == "__main__":

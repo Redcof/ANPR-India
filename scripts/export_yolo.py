@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 
 from PIL import Image
 from tqdm.auto import tqdm
 
 from anpr.dataset import DatasetRecord, load_split_manifests
+from anpr.logging_config import configure_logging
+
+logger = logging.getLogger(__name__)
 
 
 def export_split(
@@ -53,6 +57,7 @@ def export_split(
 
 
 def main() -> None:
+    configure_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument(
@@ -64,7 +69,7 @@ def main() -> None:
         "--output-dir",
         type=Path,
         default=None,
-        help="Output root (defaults to dataset for manifest export, datasets/yolo for FiftyOne)",
+        help="Output root (defaults to dataset for manifest export, './datasets' for FiftyOne)",
     )
     parser.add_argument(
         "--fiftyone-dataset",
@@ -81,7 +86,7 @@ def main() -> None:
                 "FiftyOne is not installed. Run pip install -r requirements.txt"
             ) from exc
 
-        output_dir = args.output_dir or Path("datasets/yolo")
+        output_dir = args.output_dir or Path("datasets")
         dataset = fo.load_dataset(args.fiftyone_dataset)
         dataset.export(
             export_dir=str(output_dir),
@@ -90,10 +95,14 @@ def main() -> None:
             split_field="split",
             classes=["license_plate"],
         )
-        print(f"Exported FiftyOne dataset '{args.fiftyone_dataset}' to {output_dir}")
+        logger.info(
+            "Exported FiftyOne dataset '%s' to %s",
+            args.fiftyone_dataset,
+            output_dir,
+        )
         return
 
-    output_dir = args.output_dir or Path("dataset")
+    output_dir = args.output_dir or Path("datasets")
     splits = load_split_manifests(args.manifest_dir, args.data_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     for name, split_records_list in splits.items():
@@ -109,7 +118,10 @@ def main() -> None:
         json.dumps(data_yaml, indent=2) + "\n",
         encoding="utf-8",
     )
-    print({name: len(values) for name, values in splits.items()})
+    logger.info(
+        "YOLO export complete; split counts: %s",
+        {name: len(values) for name, values in splits.items()},
+    )
 
 
 if __name__ == "__main__":
