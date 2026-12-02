@@ -210,8 +210,28 @@ def main() -> None:
                     }
                 )
             )
-        if "throughput_fps" in report:
-            metrics["throughput_fps"] = float(report["throughput_fps"])
+        frame_latency = report.get("frame_latency_ms")
+        if frame_latency:
+            metrics.update(
+                scalar_metrics(
+                    {
+                        f"frame_latency_ms/{name}": value
+                        for name, value in frame_latency.items()
+                    }
+                )
+            )
+        metrics.update(
+            scalar_metrics(
+                {
+                    name: report[name]
+                    for name in (
+                        "throughput_fps",
+                        "throughput_predictions_per_second",
+                    )
+                    if name in report
+                }
+            )
+        )
         if "fiftyone" in report:
             metrics.update(
                 scalar_metrics(

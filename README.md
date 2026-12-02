@@ -270,8 +270,10 @@ The OCR evaluator uses every test-manifest annotation as its denominator, so
 missed detections and blank OCR outputs count as errors rather than disappearing
 from the score. It reports exact and raw exact match, positional character
 accuracy, CER, missed detections, no-reads, unmatched predictions, and per-layout
-metrics. Prediction boxes are associated one-to-one with ground truth using IoU;
-predictions without boxes fall back to best text-similarity matching.
+metrics. Character accuracy is sequence-aligned edit similarity. Raw and final
+OCR text are both compared after the same case/punctuation normalization.
+Prediction boxes use one-to-one optimal IoU assignment; predictions without boxes
+fall back to an optimal text-similarity assignment.
 
 The evaluator consumes a JSON prediction list. `box` uses pixel coordinates in
 `[x1, y1, x2, y2]` order. Optional inference metadata and timing fields are
@@ -291,6 +293,7 @@ carried into the report and MLflow:
     "detector_ms": 8.3,
     "ocr_ms": 15.4,
     "total_ms": 24.9,
+    "frame_total_ms": 24.9,
     "model_version": "plate-model-v1",
     "engine_version": "TensorRT-10"
   }
@@ -309,10 +312,13 @@ python3 scripts/evaluate.py \
 ```
 
 The confidence threshold is recorded as provenance; it does not filter the
-provided predictions. When `total_ms` is present, the report also includes mean,
-P50, P95, P99 latency, and effective FPS. Detection precision/recall, mAP, GPU
-memory, and Orin NX measurements require a detector-validation or device
-benchmark run; they are not inferred from OCR prediction JSON.
+provided predictions. `total_ms` is aggregated per prediction/crop (including
+unmatched outputs) and reports mean, P50, P95, P99, plus predictions per second.
+For frame-level FPS, supply `frame_total_ms`; repeated values for the same image
+are counted once and must agree. Frame latency/FPS only covers images represented
+in the prediction data. Detection precision/recall, mAP, GPU memory, and Orin NX
+measurements require a detector-validation or device benchmark run; they are not
+inferred from OCR prediction JSON.
 
 ## Choosing model
 

@@ -200,6 +200,7 @@ class EvaluationTests(unittest.TestCase):
             character_accuracy("MH12AB1234", "MH12AB1235"),
             9 / 10,
         )
+        self.assertAlmostEqual(character_accuracy("KA01AB1234", "K01AB1234"), 0.9)
 
     def test_character_error_rate_uses_edit_distance(self) -> None:
         self.assertAlmostEqual(character_error_rate("MH12AB1234", "MH12AB1235"), 0.1)
@@ -264,6 +265,29 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(report["unmatched_predictions"], 1)
             self.assertEqual(report["false_positive_count"], 1)
 
+    def test_evaluation_uses_optimal_box_assignment(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir = Path(directory) / "data"
+            image_path = data_dir / "scene.jpg"
+            records = [
+                DatasetRecord(image_path, "MH12AB1234", 0, 0, 10, 10),
+                DatasetRecord(image_path, "KA01CD5678", 5, 0, 15, 10),
+            ]
+            predictions = [
+                {"image": "scene.jpg", "text": "first", "box": [0, 0, 10, 10]},
+                {"image": "scene.jpg", "text": "second", "box": [-3, 0, 7, 10]},
+            ]
+
+            report = evaluate_predictions(
+                records,
+                predictions,
+                data_dir,
+                iou_threshold=0.3,
+            )
+
+            self.assertEqual(report["evaluated_predictions"], 2)
+            self.assertEqual(report["missed_detections"], 0)
+
     def test_evaluation_falls_back_to_one_to_one_text_matching(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             data_dir = Path(directory) / "data"
@@ -288,7 +312,7 @@ class EvaluationTests(unittest.TestCase):
             data_dir = Path(directory) / "data"
             record = DatasetRecord(
                 data_dir / "sample.jpg",
-                "MH12AB1234",
+                "MH 12-AB 1234",
                 0,
                 0,
                 30,
@@ -297,21 +321,40 @@ class EvaluationTests(unittest.TestCase):
             prediction = {
                 "image": "sample.jpg",
                 "text": "mh-12 ab 1234",
-                "raw_text": "mh-12 ab 1234",
+                "raw_text": "MH12AB1234",
                 "validated_text": "MH12AB1234",
                 "box": [0, 0, 30, 5],
                 "total_ms": 100,
+                "frame_total_ms": 120,
                 "ocr_ms": 40,
             }
+            unmatched_prediction = {
+                "image": "sample.jpg",
+                "text": "unmatched",
+                "box": [40, 0, 70, 5],
+                "total_ms": 200,
+                "frame_total_ms": 120,
+            }
 
-            report = evaluate_predictions([record], [prediction], data_dir)
+            report = evaluate_predictions(
+                [record],
+                [prediction, unmatched_prediction],
+                data_dir,
+            )
 
             self.assertEqual(report["exact_match_accuracy"], 1.0)
-            self.assertEqual(report["raw_exact_match_accuracy"], 0.0)
+            self.assertEqual(report["raw_exact_match_accuracy"], 1.0)
             self.assertEqual(report["validated_exact_match_accuracy"], 1.0)
             self.assertEqual(report["per_layout_metrics"]["one_line"]["count"], 1)
-            self.assertEqual(report["latency_ms"]["total_ms"]["p95"], 100)
-            self.assertEqual(report["throughput_fps"], 10)
+            self.assertEqual(report["unmatched_predictions"], 1)
+            self.assertEqual(report["latency_ms"]["total_ms"]["count"], 2)
+            self.assertEqual(report["latency_ms"]["total_ms"]["mean"], 150)
+            self.assertAlmostEqual(
+                report["throughput_predictions_per_second"], 1000 / 150
+            )
+            self.assertEqual(report["frame_latency_ms"]["count"], 1)
+            self.assertEqual(report["frame_latency_ms"]["mean"], 120)
+            self.assertAlmostEqual(report["throughput_fps"], 1000 / 120)
 
     def test_fiftyone_bridge_load_is_optional(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
