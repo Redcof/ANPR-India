@@ -19,6 +19,14 @@
             "program": "${workspaceFolder}/scripts/fiftyone_workflow.py",
             "console": "integratedTerminal",
             "args": "create"
+        },
+                        {
+            "name": "Run: fiftyone_workflow.py run",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/scripts/fiftyone_workflow.py",
+            "console": "integratedTerminal",
+            "args": "app"
         }
     ]
 }

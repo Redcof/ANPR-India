@@ -3,3 +3,5 @@
 __pycache__
 *.pyc
 /assignment.txt
+.ruff_cache
+src/india_anpr.egg-info

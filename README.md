@@ -45,16 +45,15 @@ Important limitations:
 
 ## Setup
 
-Use Python 3.10–3.12 for the FiftyOne dependency stack. Python 3.13+ is not
-supported by the pinned FiftyOne/ETA versions.
+Use Python 3.10–3.12 for the FiftyOne dependency stack. Python 3.13+ is not supported by the pinned FiftyOne/ETA versions.
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install uv
+uv python install 3.12
+uv venv --python 3.12 /tmp/anpr312
+source /tmp/anpr312/bin/activate
 uv pip install -r requirements.txt
 uv pip install -e .
-python -m unittest discover -s tests -v
+python -c "import fiftyone as fo; print(fo.__version__)"
 ```
 
 Install and run the scripts from the project root.

@@ -218,7 +218,9 @@ def launch_app(dataset_name: str) -> None:
         raise RuntimeError(
             "FiftyOne is not installed. Run pip install -r requirements.txt"
         ) from exc
-
+    print("Loading dataset:", dataset_name)
     dataset = fo.load_dataset(dataset_name)
-    session = fo.launch_app(dataset)
+    print("launch UI")
+    session = fo.launch_app(dataset, port=8090)
     print("FiftyOne App session URL:", session.url)
+    session.wait(-1)
