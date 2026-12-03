@@ -18,13 +18,13 @@ def main() -> None:
     configure_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default="datasets/data.yaml")
-    parser.add_argument("--model", default="yolo26n.pt")
+    parser.add_argument("--model", default="./models/yolo26n.pt")
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--image-size", type=int, default=640)
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--device", default="0")
     parser.add_argument("--project", default="runs")
-    parser.add_argument("--name", default="plate-yolo11")
+    parser.add_argument("--name", default="plate-yolo26")
     parser.add_argument(
         "--tracking-uri",
         default=os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"),

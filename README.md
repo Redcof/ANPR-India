@@ -48,12 +48,35 @@ Important limitations:
 
 ## Setup
 
-Use Python 3.10–3.12 for the FiftyOne dependency stack. Python 3.13+ is not supported by the pinned FiftyOne/ETA versions.
+Use `Python 3.10–3.12` for the FiftyOne dependency stack. Python 3.13+ is not supported by the pinned FiftyOne/ETA versions.
+
+Create virtual environment with `conda` or `uv`
 
 ```bash
+# using conda
+conda create -n anpr-india python=3.12
+conda activate anpr-india
+pip install uv
+```
+
+```bash
+# using uv
 uv python install 3.12
-uv venv --python 3.12 /tmp/anpr312
-source /tmp/anpr312/bin/activate
+uv venv --python 3.12
+source .venv/bin/activate
+```
+
+```bash
+# using python3.12
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install uv
+```
+
+## Install dependencies
+
+```bash
+source .venv/bin/activate
 uv pip install -r requirements.txt
 uv pip install -e .
 python -m pip show fiftyone
@@ -75,7 +98,7 @@ the current Python 3.15 environment by editing installed package files.
 ## Dataset analysis
 
 ```bash
-python3 scripts/analyze_dataset.py \
+python scripts/analyze_dataset.py \
   --data-dir data \
   --manifest-dir datasets/manifests \
   --output reports/dataset_analysis.json
@@ -106,7 +129,7 @@ ground-truth boxes, OCR outputs, and hard cases.
 Create and persist the FiftyOne dataset:
 
 ```bash
-python3 scripts/fiftyone_workflow.py create \
+python scripts/fiftyone_workflow.py create \
   --data-dir data \
   --manifest-dir datasets/manifests \
   --dataset-name india_anpr
@@ -120,21 +143,21 @@ dataset from those manifests.
 Inspect dataset totals and split counts:
 
 ```bash
-python3 scripts/fiftyone_workflow.py summary \
+python scripts/fiftyone_workflow.py summary \
   --dataset-name india_anpr
 ```
 
 Launch the interactive App:
 
 ```bash
-python3 scripts/fiftyone_workflow.py app \
+python scripts/fiftyone_workflow.py app \
   --dataset-name india_anpr
 ```
 
 After inference, attach predictions and hard-case tags:
 
 ```bash
-python3 scripts/evaluate.py \
+python scripts/evaluate.py \
   --data-dir data \
   --manifest-dir datasets/manifests \
   --predictions reports/predictions.json \
@@ -159,7 +182,7 @@ data-review; those decisions can be reviewed and re-exported.
 Export the curated FiftyOne splits directly to the YOLO layout:
 
 ```bash
-python3 scripts/export_yolo.py \
+python scripts/export_yolo.py \
   --fiftyone-dataset india_anpr \
   --output-dir datasets
 ```
@@ -169,7 +192,7 @@ test only after reviewing the exported split and excluding accidental duplicate
 images:
 
 ```bash
-python3 scripts/train.py \
+python scripts/train.py \
   --data datasets/data.yaml \
   --model yolo26n.pt \
   --epochs 100
@@ -186,7 +209,7 @@ For a hard-case retraining loop:
 ## YOLO plate export
 
 ```bash
-python3 scripts/export_yolo.py \
+python scripts/export_yolo.py \
   --data-dir data \
   --manifest-dir datasets/manifests \
   --output-dir datasets
@@ -199,7 +222,7 @@ rescan XML.
 Train from the generated config:
 
 ```bash
-python3 scripts/train.py \
+python scripts/train.py \
   --data datasets/data.yaml \
   --model yolo26n.pt \
   --epochs 100
@@ -226,7 +249,7 @@ dataset. Before training, add vehicle boxes or merge a labelled vehicle dataset.
 After exporting and reviewing vehicle labels:
 
 ```bash
-python3 scripts/train.py \
+python scripts/train.py \
   --data datasets/data.yaml \
   --model yolo26n.pt \
   --epochs 100 \
@@ -250,7 +273,7 @@ Choose another experiment or tracking server with `--experiment-name` and
 Example:
 
 ```bash
-python3 scripts/train.py \
+python scripts/train.py \
   --data datasets/data.yaml \
   --model yolo26n.pt \
   --epochs 100 \
@@ -301,7 +324,7 @@ carried into the report and MLflow:
 ```
 
 ```bash
-python3 scripts/evaluate.py \
+python scripts/evaluate.py \
   --data-dir data \
   --predictions reports/predictions.json \
   --iou-threshold 0.5 \
@@ -361,9 +384,9 @@ DFL predicts a probability distribution over discrete bins for each box edge ins
 The intended deployment format is TensorRT:
 
 ```bash
-python3 - <<'PY'
+python - <<'PY'
 from ultralytics import YOLO
-model = YOLO("runs/plate-yolo11/weights/best.pt")
+model = YOLO("runs/plate-yolo26/weights/best.pt")
 model.export(format="engine", imgsz=640, half=True, device=0)
 PY
 ```
@@ -371,9 +394,9 @@ PY
 Then benchmark:
 
 ```bash
-python3 - <<'PY'
+python - <<'PY'
 from ultralytics import YOLO
-model = YOLO("runs/plate-yolo11/weights/best.engine")
+model = YOLO("runs/plate-yolo26/weights/best.engine")
 model.val(data="datasets/data.yaml", imgsz=640, half=True)
 PY
 ```

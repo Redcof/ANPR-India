@@ -1,5 +1,5 @@
 {
-  "path": "/Users/soumensardar/Documents/ANPR-india/datasets",
+  "path": "/mnt/c/Users/dndlssardar/Documents/Projects/ANPR-India/datasets",
   "train": "images/train",
   "val": "images/val",
   "test": "images/test",

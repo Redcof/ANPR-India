@@ -12,6 +12,21 @@ from anpr.logging_config import configure_logging
 
 logger = logging.getLogger(__name__)
 
+def verify_db_conn():
+    try:
+        import fiftyone as fo
+    except ImportError as exc:
+        raise RuntimeError(
+            "FiftyOne is not installed. Run pip install -r requirements.txt"
+        ) from exc
+    # verify database connection
+    import fiftyone.core.odm.database as foo
+    logger.info("Database URI: %s"% fo.config.database_uri)
+    conn = foo.get_db_conn()
+    status = conn.command("ping")
+    logger.info("Connection successful: %s"% status)
+    logger.info("DB Version: %s"% foo.get_db_version())
+
 
 def main() -> None:
     configure_logging()
@@ -54,6 +69,8 @@ def main() -> None:
     )
 
     if args.command == "create":
+        verify_db_conn()
+        
         splits = load_split_manifests(args.manifest_dir, args.data_dir)
         records = [
             record for split_name in SPLIT_NAMES for record in splits[split_name]

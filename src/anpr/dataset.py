@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import os
+from platform import platform
 import random
+import shutil
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -494,7 +497,13 @@ def create_dataset_symlinks(
                 raise FileExistsError(
                     f"Refusing to replace non-symlink dataset file: {destination}"
                 )
-            destination.symlink_to(target)
+            # create symlink
+            if os.name == "nt":
+                # for windows create file
+                shutil.copy2(target, destination)
+            else:
+                # for linux/mac/unix create symlink
+                destination.symlink_to(target)
             created += 1
 
     return created
