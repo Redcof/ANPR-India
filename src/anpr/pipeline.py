@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import cv2
+
 import anpr.indian_plate_norm as inpn
 
 # Heuristic tunables - verify on your own data.
@@ -138,8 +140,14 @@ class ANPRPipeline:
                 if x2 <= x1 or y2 <= y1:
                     continue
                 crop = image[y1:y2, x1:x2].copy()
+                # convert to binary
+                gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+                _, binary = cv2.threshold(gray, 127, 255, cv2.THRESH_BINARY_INV)
+                cv2.imshow("crop", crop)
+                cv2.imshow("gray", gray)
+                cv2.imshow("binary", binary)
                 # extract text
-                text, confidence = self.ocr_text(crop)
+                text, confidence = self.ocr_text(binary)
                 results.append(PlateResult(text, confidence, (x1, y1, x2, y2)))
         return results
 
@@ -157,3 +165,15 @@ if __name__ == "__main__":
 
     r = p.predict(sample.filepath)
     print(sample.plate_text, r)
+
+    cv2.waitKey(0)
+    cv2.destroyAllWindows()
+
+    """
+    rgb
+    TS09EB1458 [PlateResult(text='TS09EBI4587', confidence=0.5984546219767498, box=(101, 242, 244, 322))]
+    binary
+    TS09EB1458 [PlateResult(text='TS09EB1458', confidence=0.9863920779255135, box=(101, 242, 244, 322))]]
+    inv-binary
+    TS09EB1458 [PlateResult(text='TS09EBI4581', confidence=0.7055730558587258, box=(101, 242, 244, 322))]
+    """
