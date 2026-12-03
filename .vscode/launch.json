@@ -5,7 +5,7 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Run: analyze_dataset.py",
+            "name": "Run: analyze and split",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/scripts/analyze_dataset.py",
@@ -13,20 +13,28 @@
             "args": "--data-dir data --output reports/dataset_analysis.json"
         },
                 {
-            "name": "Run: fiftyone_workflow.py create",
+            "name": "Run: fiftyone create db",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/scripts/fiftyone_workflow.py",
             "console": "integratedTerminal",
             "args": "create"
         },
-                        {
-            "name": "Run: fiftyone_workflow.py run",
+        {
+            "name": "Run: fiftyone ui",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/scripts/fiftyone_workflow.py",
             "console": "integratedTerminal",
             "args": "app"
+        },
+        {
+            "name": "Run: ocr",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/src/anpr/pipeline.py",
+            "console": "integratedTerminal",
+            // "args": "app"
         }
     ]
 }
