@@ -6,6 +6,7 @@ yolo:
     imgsz: 640
     batch: 16
     device: 0
+    # resume: True
 
 mlflow:
   tracking_uri: sqlite:///mlflow.db
