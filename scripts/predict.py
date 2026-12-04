@@ -58,18 +58,22 @@ def main() -> None:
         raise FileNotFoundError(f"Model or engine not found: {args.model}")
 
     data_dir = args.data_dir.resolve()
+    # loading data
+    logger.info(f"Loading data-splits form manifest: '{args.manifest_dir}'...")
     splits = load_split_manifests(args.manifest_dir, args.data_dir)
     records = (
         [record for split in SPLIT_NAMES for record in splits[split]]
         if args.split == "all"
         else splits[args.split]
     )
+    logger.info(f"Loading end-to-end pipeline...")
     pipeline = ANPRPipeline(plate_model=args.model)
     pipeline.load_ocr(gpu=args.ocr_device == "gpu")
     model_version = args.model_version or args.model.stem
     engine_version = args.engine_version
 
     predictions: list[dict[str, object]] = []
+    logger.info(f"Prediction inprogress...")
     for record in tqdm(records, desc=f"Predicting {args.split}", unit="image"):
         start = perf_counter()
         results = pipeline.predict(

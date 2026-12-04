@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import string
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +20,7 @@ LINE_GAP_RATIO = 0.6  # same line if |cy - line_cy| <= ratio x mean line height
 
 _ALLOWLIST = string.ascii_uppercase + string.digits
 
+logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class PlateResult:
@@ -47,7 +49,9 @@ class ANPRPipeline:
         except ImportError as exc:
             raise RuntimeError("Install ultralytics to run detection") from exc
 
+        # logger.info(f"Loading vehicle-detector model: '{str(vehicle_model)}'...")
         # self.vehicle_detector = YOLO(str(vehicle_model))  # NOTE: unused in this class
+        logger.info(f"Loading plate-detector model: '{str(plate_model)}'...")
         self.plate_detector = YOLO(str(plate_model))
         self.ocr: Any | None = None
 
@@ -57,7 +61,9 @@ class ANPRPipeline:
             import easyocr
         except ImportError as exc:
             raise RuntimeError("Install easyocr to run recognition") from exc
+        logger.info(f"Loading OCR model...")
         self.ocr = easyocr.Reader(list(languages), gpu=gpu)
+        logger.info(f"Loaded, OCR model.")
 
     def handle_multiline(self, ocr_output) -> tuple[str, list[float]]:
         """Merge OCR boxes into one plate string (1-line or 2-line).

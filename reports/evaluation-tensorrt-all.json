@@ -1,0 +1,51 @@
+{
+  "count": 238,
+  "total_test_samples": 238,
+  "total_test_images": 238,
+  "evaluated_predictions": 228,
+  "ocr_reads": 185,
+  "missed_detections": 10,
+  "no_reads": 43,
+  "missed_or_no_read_count": 53,
+  "unmatched_predictions": 1494,
+  "false_positive_count": 1494,
+  "ambiguous_prediction_paths": 0,
+  "exact_match_accuracy": 0.11764705882352941,
+  "raw_exact_match_accuracy": 0.11764705882352941,
+  "mean_character_accuracy": 0.48635294444117966,
+  "character_error_rate": 0.520293609671848,
+  "layout_counts": {
+    "one_line": 222,
+    "two_line": 16
+  },
+  "per_layout_metrics": {
+    "one_line": {
+      "count": 222,
+      "exact_match_accuracy": 0.12162162162162163,
+      "raw_exact_match_accuracy": 0.12162162162162163,
+      "mean_character_accuracy": 0.4988578613578612,
+      "character_error_rate": 0.5078485687903971
+    },
+    "two_line": {
+      "count": 16,
+      "exact_match_accuracy": 0.0625,
+      "raw_exact_match_accuracy": 0.0625,
+      "mean_character_accuracy": 0.31284722222222217,
+      "character_error_rate": 0.7
+    }
+  },
+  "matching_method": "box_iou",
+  "frame_latency_ms": {
+    "count": 1634,
+    "mean": 80.09669709865511,
+    "p50": 68.49463499747799,
+    "p95": 134.80979534979264,
+    "p99": 214.9332344775768
+  },
+  "frame_latency_sample_unit": "unique_image",
+  "throughput_fps": 12.484909318648931,
+  "model_version": "license_plate_detector-fp16",
+  "engine_version": "TensorRT",
+  "confidence_threshold": 0.25,
+  "iou_threshold": 0.5
+}
