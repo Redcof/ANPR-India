@@ -1,9 +1,0 @@
-{
-  "path": "/mnt/c/Users/dndlssardar/Documents/Projects/ANPR-India/datasets",
-  "train": "images/train",
-  "val": "images/val",
-  "test": "images/test",
-  "names": {
-    "0": "license_plate"
-  }
-}

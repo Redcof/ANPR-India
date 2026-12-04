@@ -1,6 +1,0 @@
-names:
-  0: license_plate
-path: /mnt/c/Users/dndlssardar/Documents/Projects/ANPR-India/datasets
-val: images/val/
-train: images/train/
-test: images/test/
