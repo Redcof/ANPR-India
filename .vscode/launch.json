@@ -32,7 +32,7 @@
             "name": "Run: Train",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}scripts/train.py",
+            "program": "${workspaceFolder}/scripts/train.py",
             "console": "integratedTerminal",
             // "args": "app"
         },

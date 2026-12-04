@@ -84,11 +84,11 @@ def main() -> None:
             "MLflow is required for experiment tracking. "
             "Install requirements: pip install -r requirements.txt"
         ) from exc
-
+    yolo_run = Path("runs/detect")
     config_path = Path(args.config)
     config = OmegaConf.load(config_path)
     project_name = str(config.yolo.project)
-    project = Path(project_name)
+    project = yolo_run / Path(project_name)
     training_options = dict(config.yolo.train)
     resume_option = training_options.get("resume", False)
     is_resume = bool(resume_option) and not (
@@ -110,16 +110,17 @@ def main() -> None:
         experiment = mlflow.set_experiment(project_name)
     experiment_id = str(experiment.experiment_id)
 
-    run_name = None if is_resume else _next_run_name(project, client, experiment_id)
+    run_name = training_options.get("name", "train") # = None if is_resume else _next_run_name(project, client, experiment_id)
     training_options.pop("project", None)
     training_options.pop("name", None)
-    if not is_resume:
+    if not is_resume: # IMPORTANT: to resume trainng we must not provide project, name
         training_options["project"] = project_name
         training_options["name"] = run_name
 
     logger.info("Using config: %s", config_path)
     logger.info("Using YOLO project / MLflow experiment: %s", project_name)
     model = YOLO(str(config.yolo.model))
+    logger.info(f"Model keys: {model.ckpt.keys()}")
     model.add_callback("on_fit_epoch_end", log_epoch_metrics)
 
     state: dict[str, Any] = {
@@ -140,8 +141,9 @@ def main() -> None:
 
         mlflow.set_tracking_uri(tracking_uri)
         save_dir = Path(trainer.save_dir)
-        key = yolo_run_key(project_name, save_dir)
+        key = yolo_run_key(project, save_dir)
         resolved_name = save_dir.name
+        run_name = resolved_name
 
         if is_resume:
             from mlflow.tracking import MlflowClient as RunClient
@@ -154,20 +156,49 @@ def main() -> None:
                 project_name,
                 resolved_name,
             )
+            logger.info("Resume mlflow tracking...")
             mlflow.start_run(run_id=existing_run.info.run_id)
             state["run_id"] = existing_run.info.run_id
         else:
-            if run_name is None:
-                raise RuntimeError("Fresh training did not generate a YOLO run name.")
-            if resolved_name != run_name:
-                raise RuntimeError(
-                    f"YOLO selected run directory {save_dir}, expected "
-                    f"{project / run_name}. Refusing to split YOLO and MLflow runs."
-                )
-            if state["run_id"] is None:
-                raise RuntimeError("Fresh training has no pre-created MLflow run.")
+            # # ###########
+            # if run_name is None:
+            #     raise RuntimeError("Fresh training did not generate a YOLO run name.")
+            # # state["run_id"] = run_name
+                
+            # # ###########
+            # if run_name is None:
+            #     raise RuntimeError("Fresh training did not generate a YOLO run name.")
+            # if resolved_name != run_name:
+            #     raise RuntimeError(
+            #         f"YOLO selected run directory {save_dir}, expected "
+            #         f"{project / run_name}. Refusing to split YOLO and MLflow runs."
+            #     )
+            # if state["run_id"] is None:
+            #     raise RuntimeError("Fresh training has no pre-created MLflow run.")
             if mlflow.active_run() is None:
-                mlflow.start_run(run_id=state["run_id"])
+                logger.info("Start mlflow tracking...")
+                mlflow.start_run(run_name=resolved_name)
+                active = mlflow.active_run()
+                state["run_id"] = active.info.run_id
+            else:
+                assert True, "No active run is possible till wel reach this place"
+            
+            mlflow.log_params(
+                    {
+                        "project": project_name,
+                        "name": run_name,
+                        "model": str(config.yolo.model),
+                        "data": str(config.yolo.train.data),
+                        "epochs": config.yolo.train.get("epochs", ""),
+                        "image_size": config.yolo.train.get("imgsz", ""),
+                        "batch": config.yolo.train.get("batch", ""),
+                        "device": str(config.yolo.train.get("device", "")),
+                    }
+                )
+            mlflow.log_artifact(str(config_path), artifact_path="config")
+            data_path = Path(str(config.yolo.train.data))
+            if data_path.is_file():
+                mlflow.log_artifact(str(data_path), artifact_path="config")
 
         mlflow.set_tag("anpr.yolo_run_key", key)
         mlflow.set_tag("anpr.yolo_run_name", resolved_name)
@@ -184,39 +215,18 @@ def main() -> None:
     def fail_incomplete_run(_trainer: Any) -> None:
         if not state["training_completed"] and mlflow.active_run() is not None:
             mlflow.end_run(status="FAILED")
+            logger.info("Mlflow tracking ends.")
 
     model.add_callback("on_pretrain_routine_start", attach_mlflow_run)
     model.add_callback("on_train_end", mark_training_complete)
     model.add_callback("teardown", fail_incomplete_run)
 
     try:
-        if not is_resume:
-            if run_name is None:
-                raise RuntimeError("Fresh training did not generate a YOLO run name.")
-            active_run = mlflow.start_run(
-                experiment_id=experiment_id,
-                run_name=run_name,
-            )
-            state["run_id"] = active_run.info.run_id
-            mlflow.log_params(
-                {
-                    "project": project_name,
-                    "name": run_name,
-                    "model": str(config.yolo.model),
-                    "data": str(config.yolo.train.data),
-                    "epochs": config.yolo.train.get("epochs", ""),
-                    "image_size": config.yolo.train.get("imgsz", ""),
-                    "batch": config.yolo.train.get("batch", ""),
-                    "device": str(config.yolo.train.get("device", "")),
-                }
-            )
-            mlflow.log_artifact(str(config_path), artifact_path="config")
-            data_path = Path(str(config.yolo.train.data))
-            if data_path.is_file():
-                mlflow.log_artifact(str(data_path), artifact_path="config")
-
+        # ####################################################################
         logger.info("Starting training with YOLO options: %s", training_options)
         training_results = model.train(**training_options)
+        # ####################################################################  
+              
         if state["run_id"] is None:
             run_dir = Path(model.trainer.save_dir)
             run_key = yolo_run_key(project_name, run_dir)
@@ -227,12 +237,15 @@ def main() -> None:
                 project_name,
                 run_dir.name,
             )
+            logger.info("Resume mlflow tracking...")
             mlflow.start_run(run_id=existing_run.info.run_id)
             state["run_id"] = existing_run.info.run_id
         if not state["run_id"]:
             raise RuntimeError("YOLO training did not resolve an MLflow run.")
         if mlflow.active_run() is not None:
             mlflow.end_run(status="FINISHED")
+            logger.info("Mlflow tracking ends.")
+        logger.info("Resume mlflow tracking...")
         mlflow.start_run(run_id=state["run_id"])
 
         final_metrics = scalar_metrics(training_results.results_dict)
@@ -254,6 +267,7 @@ def main() -> None:
             )
         mlflow.log_artifact(str(best_checkpoint), artifact_path="weights")
         mlflow.end_run(status="FINISHED")
+        logger.info("Mlflow tracking ends.")
         logger.info(
             "Training complete; MLflow run %s, best checkpoint: %s",
             state["run_id"],
@@ -262,6 +276,7 @@ def main() -> None:
     except Exception:
         if mlflow.active_run() is not None:
             mlflow.end_run(status="FAILED")
+            logger.info("Mlflow tracking ends.")
         raise
 
 

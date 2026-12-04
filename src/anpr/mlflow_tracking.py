@@ -7,9 +7,10 @@ from math import isfinite
 from numbers import Real
 from pathlib import Path
 from typing import Any
+import logging
 
 YOLO_RUN_KEY_TAG = "anpr.yolo_run_key"
-
+logger = logging.getLogger(__name__)
 
 def scalar_metrics(values: Mapping[str, object]) -> dict[str, float]:
     """Keep finite numeric values suitable for MLflow metrics."""
@@ -26,6 +27,7 @@ def yolo_run_key(project: str | Path, run_dir: str | Path) -> str:
     """Return a run directory path relative to the configured YOLO project."""
     project_path = Path(project).resolve()
     run_path = Path(run_dir).resolve()
+    logger.info(f"yolo_run_key\n{project_path}\n{run_path}")
     try:
         key = run_path.relative_to(project_path).as_posix()
     except ValueError as exc:
