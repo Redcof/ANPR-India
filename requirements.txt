@@ -9,7 +9,11 @@ easyocr>=1.7
 fiftyone
 mlflow>=2.13,<4
 omegaconf
-
+# runtime
+onnx>=1.12.0,<2.0.0
+onnxruntime-gpu[cuda]
+onnxslim>=0.1.82
+tensorrt-cu13>=7.0.0,!=10.2.0
 # dev deps
 pre-commit
 coverage
