@@ -19,6 +19,32 @@ def normalize_plate(text: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", text.upper())
 
 
+def parse_prediction_payload(
+    payload: object,
+) -> tuple[list[dict[str, object]], dict[str, object]]:
+    """Read current metadata-wrapped predictions and legacy prediction lists."""
+    if isinstance(payload, list):
+        prediction_items = payload
+        metadata: object = {}
+    elif isinstance(payload, Mapping):
+        prediction_items = payload.get("predictions")
+        metadata = payload.get("metadata", {})
+    else:
+        raise TypeError("Predictions JSON must be a list or metadata object")
+
+    if not isinstance(prediction_items, list) or any(
+        not isinstance(item, Mapping) for item in prediction_items
+    ):
+        raise ValueError("Predictions must contain a list of prediction objects")
+    if not isinstance(metadata, Mapping):
+        raise TypeError("Prediction metadata must be an object")
+
+    return (
+        [dict(item) for item in prediction_items],
+        dict(metadata),
+    )
+
+
 def intersection_over_union(
     box_a: tuple[float, float, float, float],
     box_b: tuple[float, float, float, float],

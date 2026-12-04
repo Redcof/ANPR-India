@@ -28,9 +28,14 @@ from anpr.evaluation import (
     evaluate_predictions,
     intersection_over_union,
     normalize_plate,
+    parse_prediction_payload,
 )
 from anpr.fiftyone_bridge import add_prediction_results
-from anpr.mlflow_tracking import scalar_metrics
+from anpr.mlflow_tracking import (
+    resolve_mlflow_run,
+    scalar_metrics,
+    yolo_run_key,
+)
 from anpr.pipeline import ANPRPipeline
 
 
@@ -212,6 +217,111 @@ class EvaluationTests(unittest.TestCase):
     def test_character_error_rate_uses_edit_distance(self) -> None:
         self.assertAlmostEqual(character_error_rate("MH12AB1234", "MH12AB1235"), 0.1)
         self.assertAlmostEqual(character_error_rate("AB", "AAB"), 0.5)
+
+    def test_prediction_payload_accepts_wrapped_and_legacy_lists(self) -> None:
+        wrapped = {
+            "metadata": {"yolo_run_key": "run-20260101-120000"},
+            "predictions": [{"image": "test.jpg"}],
+        }
+
+        predictions, metadata = parse_prediction_payload(wrapped)
+        self.assertEqual(predictions, [{"image": "test.jpg"}])
+        self.assertEqual(metadata["yolo_run_key"], "run-20260101-120000")
+
+        legacy_predictions, legacy_metadata = parse_prediction_payload(
+            [{"image": "test.jpg"}]
+        )
+        self.assertEqual(legacy_predictions, [{"image": "test.jpg"}])
+        self.assertEqual(legacy_metadata, {})
+
+        empty_predictions, empty_metadata = parse_prediction_payload(
+            {
+                "metadata": {"yolo_run_key": "run-20260101-120000"},
+                "predictions": [],
+            }
+        )
+        self.assertEqual(empty_predictions, [])
+        self.assertEqual(
+            empty_metadata["yolo_run_key"],
+            "run-20260101-120000",
+        )
+
+    def test_prediction_payload_rejects_malformed_objects(self) -> None:
+        with self.assertRaisesRegex(ValueError, "prediction objects"):
+            parse_prediction_payload({"metadata": {}, "predictions": [None]})
+
+    def test_yolo_run_key_is_project_relative(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "india-anpr"
+            run_dir = project / "run-20260101-120000"
+            run_dir.mkdir(parents=True)
+
+            self.assertEqual(
+                yolo_run_key(project, run_dir),
+                "run-20260101-120000",
+            )
+            with self.assertRaisesRegex(ValueError, "outside project"):
+                yolo_run_key(project, Path(directory) / "other-run")
+
+    def test_mlflow_run_resolution_uses_tag_and_legacy_identity(self) -> None:
+        tagged_run = SimpleNamespace(
+            info=SimpleNamespace(run_id="tagged", run_name="run-a"),
+            data=SimpleNamespace(
+                tags={"anpr.yolo_run_key": "run-a"},
+                params={},
+            ),
+        )
+        legacy_run = SimpleNamespace(
+            info=SimpleNamespace(run_id="legacy", run_name="run-b"),
+            data=SimpleNamespace(
+                tags={},
+                params={"project": "india-anpr", "name": "run-b"},
+            ),
+        )
+
+        class FakeClient:
+            def __init__(self, runs) -> None:
+                self.runs = runs
+
+            def search_runs(self, *_args, **_kwargs):
+                return self.runs
+
+        self.assertIs(
+            resolve_mlflow_run(
+                FakeClient([tagged_run, legacy_run]),
+                "experiment-id",
+                "run-a",
+                "india-anpr",
+                "run-a",
+            ),
+            tagged_run,
+        )
+        self.assertIs(
+            resolve_mlflow_run(
+                FakeClient([legacy_run]),
+                "experiment-id",
+                "run-b",
+                "india-anpr",
+                "run-b",
+            ),
+            legacy_run,
+        )
+        with self.assertRaisesRegex(LookupError, "Refusing to create"):
+            resolve_mlflow_run(
+                FakeClient([]),
+                "experiment-id",
+                "missing",
+                "india-anpr",
+                "missing",
+            )
+        with self.assertRaisesRegex(LookupError, "Multiple MLflow runs"):
+            resolve_mlflow_run(
+                FakeClient([tagged_run, tagged_run]),
+                "experiment-id",
+                "run-a",
+                "india-anpr",
+                "run-a",
+            )
 
     def test_evaluation_counts_misses_and_blank_ocr_reads(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -451,22 +561,25 @@ class EvaluationTests(unittest.TestCase):
             predictions_path = root / "predictions.json"
             predictions_path.write_text(
                 json.dumps(
-                    [
-                        {
-                            "image": "images/test.jpg",
-                            "text": "WRONG",
-                            "confidence": 0.9,
-                            "detection_score": 0.8,
-                            "box": [0, 0, 20, 10],
-                        },
-                        {
-                            "image": "images/test.jpg",
-                            "text": "MH12AB1234",
-                            "confidence": 0.9,
-                            "detection_score": 0.2,
-                            "box": [0, 0, 20, 10],
-                        },
-                    ]
+                    {
+                        "metadata": {"yolo_run_key": "run-20260101-120000"},
+                        "predictions": [
+                            {
+                                "image": "images/test.jpg",
+                                "text": "WRONG",
+                                "confidence": 0.9,
+                                "detection_score": 0.8,
+                                "box": [0, 0, 20, 10],
+                            },
+                            {
+                                "image": "images/test.jpg",
+                                "text": "MH12AB1234",
+                                "confidence": 0.9,
+                                "detection_score": 0.2,
+                                "box": [0, 0, 20, 10],
+                            },
+                        ],
+                    }
                 ),
                 encoding="utf-8",
             )

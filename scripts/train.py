@@ -1,59 +1,72 @@
-"""Train a YOLO11 plate detector."""
+"""Train a YOLO plate detector and track the same run in MLflow."""
 
 from __future__ import annotations
 
 import argparse
 import logging
 import os
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
-from datetime import datetime
-from contextlib import suppress
-import os
+
+from omegaconf import OmegaConf
+
 from anpr.logging_config import configure_logging
-from anpr.mlflow_tracking import scalar_metrics
+from anpr.mlflow_tracking import resolve_mlflow_run, scalar_metrics, yolo_run_key
 
 logger = logging.getLogger(__name__)
 
-
-from omegaconf import OmegaConf
-# override config from ENV
 OmegaConf.register_new_resolver(
-    "os.env", lambda key, default=None: os.getenv(key, default),
+    "os.env",
+    lambda key, default=None: os.getenv(key, default),
+    replace=True,
 )
+
 
 def log_epoch_metrics(trainer: Any) -> None:
     import mlflow
+
     metrics = scalar_metrics(trainer.metrics)
+    if trainer.lr:
+        metrics.update(scalar_metrics(trainer.lr))
+    if trainer.tloss is not None:
+        metrics.update(
+            scalar_metrics(trainer.label_loss_items(trainer.tloss, prefix="train"))
+        )
     if metrics:
         mlflow.log_metrics(metrics, step=int(trainer.epoch) + 1)
 
+
+def _next_run_name(project: Path, client: Any, experiment_id: str) -> str:
+    while True:
+        run_name = datetime.now().strftime("run-%Y%m%d-%H%M%S")
+        if (project / run_name).exists():
+            time.sleep(1)
+            continue
+        page_token = None
+        name_exists = False
+        while True:
+            page = client.search_runs(
+                [experiment_id],
+                max_results=1000,
+                page_token=page_token,
+            )
+            if any(run.info.run_name == run_name for run in page):
+                name_exists = True
+                break
+            page_token = getattr(page, "token", None)
+            if not page_token:
+                break
+        if not name_exists:
+            return run_name
+        time.sleep(1)
+
+
 def main() -> None:
     configure_logging()
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--config", default="configs/train_config.yaml", 
-                        help="configs/train_config.yaml")
-    # parser.add_argument("--data", default="datasets/data.yaml")
-    # parser.add_argument("--model", default="./models/yolo26n.pt")
-    # parser.add_argument("--epochs", type=int, default=100)
-    # parser.add_argument("--image-size", type=int, default=640)
-    # parser.add_argument("--batch", type=int, default=16)
-    # parser.add_argument("--device", default="0")
-    # parser.add_argument("--project", default="runs")
-    # parser.add_argument("--name", default="plate-yolo26")
-    # parser.add_argument(
-    #     "--tracking-uri",
-    #     default=os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"),
-    # )
-    # parser.add_argument(
-    #     "--experiment-name",
-    #     default=os.environ.get("MLFLOW_EXPERIMENT_NAME", "india-anpr"),
-    # )
-    now = datetime.now()
-    formatted = now.strftime("%Y%m%d-%H%M%S")
-    parser.add_argument("--mlflow-run-name", 
-                        default=f"run-{formatted}",
-                        help="run-yyyymmdd-hhmmss")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default="configs/train_config.yaml")
     args = parser.parse_args()
 
     try:
@@ -65,89 +78,191 @@ def main() -> None:
 
     try:
         import mlflow
+        from mlflow.tracking import MlflowClient
     except ImportError as exc:
         raise SystemExit(
             "MLflow is required for experiment tracking. "
             "Install requirements: pip install -r requirements.txt"
         ) from exc
 
-    logger.info(f"Using config: {args.config}")
-    config = OmegaConf.load(args.config)
-    
-    # setup mlflow tracking
-    logger.info(f"Starting mlflow tracking...")
-    mlflow.set_tracking_uri(config.mlflow.tracking_uri)
-    mlflow.set_experiment(config.mlflow.experiment_name)
-    # start tracking with mlflow run
-    with mlflow.start_run(run_name=args.mlflow_run_name) as active_run:
-        logger.info(f"Saving parameters to mlflow")
-        mlflow.log_artifact(args.config, artifact_path="config")
-        mlflow.log_params(
-            {
-                "data": config.yolo.train.data,
-                "model": config.yolo.model,
-                "epochs": config.yolo.train.epochs,
-                "image_size": config.yolo.train.imgsz,
-                "batch": config.yolo.train.batch,
-                "device": config.yolo.train.device,
-                "project": config.mlflow.experiment_name,
-                "name": args.mlflow_run_name,
-            }
-        )
-        data_path = Path(config.yolo.train.data)
-        if data_path.is_file():
-            mlflow.log_artifact(str(data_path), artifact_path="config")
+    config_path = Path(args.config)
+    config = OmegaConf.load(config_path)
+    project_name = str(config.yolo.project)
+    project = Path(project_name)
+    training_options = dict(config.yolo.train)
+    resume_option = training_options.get("resume", False)
+    is_resume = bool(resume_option) and not (
+        isinstance(resume_option, str)
+        and resume_option.strip().lower() in {"", "false", "no", "off", "0"}
+    )
 
-        logger.info(f"Init model")
-        model = YOLO(config.yolo.model)
-        # add metric callback
-        model.add_callback("on_fit_epoch_end", log_epoch_metrics) 
-        
-        try:         
-            # run training
-            kwargs = dict(config.yolo.train)
-            kwargs['project'] = config.mlflow.experiment_name
-            kwargs['name'] = args.mlflow_run_name
-            logger.info(f"Start training {kwargs}...") 
-            training_results = model.train(**kwargs)
-            logger.info("Training ended, OK")
-        except Exception as e:
-            logger.info("Training ended with error..")
-            logger.exception(e)
-        
-        try:
-            final_metrics = scalar_metrics(training_results.results_dict)
-            if final_metrics:
-                final_step = int(model.trainer.epoch) + 1
-                mlflow.log_metrics(
-                    {f"final/{name}": value for name, value in final_metrics.items()},
-                    step=final_step,
-                )
-        except Exception as e:
-            logger.exception(e)
-
-        try:
-            save_dir = Path(model.trainer.save_dir)
-            results_csv = save_dir / "results.csv"
-            if results_csv.is_file():
-                mlflow.log_artifact(str(results_csv), artifact_path="training")
-        except Exception as e:
-            logger.exception(e)
-
-        try:
-            best_checkpoint = Path(model.trainer.best)
-            if not best_checkpoint.is_file():
-                raise FileNotFoundError(
-                    f"Ultralytics did not produce the best checkpoint: {best_checkpoint}"
-                )
-            mlflow.log_artifact(str(best_checkpoint), artifact_path="weights")
-            logger.info(
-                "MLflow run %s logged; best checkpoint: %s",
-                active_run.info.run_id,
-                best_checkpoint,
+    tracking_uri = str(config.mlflow.tracking_uri)
+    os.environ["MLFLOW_TRACKING_URI"] = tracking_uri
+    mlflow.set_tracking_uri(tracking_uri)
+    client = MlflowClient()
+    if is_resume:
+        experiment = client.get_experiment_by_name(project_name)
+        if experiment is None:
+            raise ValueError(
+                f"Cannot resume: MLflow experiment {project_name!r} does not exist."
             )
-        except Exception as e:
-            logger.exception(e)
+    else:
+        experiment = mlflow.set_experiment(project_name)
+    experiment_id = str(experiment.experiment_id)
+
+    run_name = None if is_resume else _next_run_name(project, client, experiment_id)
+    training_options.pop("project", None)
+    training_options.pop("name", None)
+    if not is_resume:
+        training_options["project"] = project_name
+        training_options["name"] = run_name
+
+    logger.info("Using config: %s", config_path)
+    logger.info("Using YOLO project / MLflow experiment: %s", project_name)
+    model = YOLO(str(config.yolo.model))
+    model.add_callback("on_fit_epoch_end", log_epoch_metrics)
+
+    state: dict[str, Any] = {
+        "run_id": None,
+        "run_key": None,
+        "training_completed": False,
+    }
+
+    def attach_mlflow_run(trainer: Any) -> None:
+        # Keep this script the sole MLflow owner; Ultralytics autologs separately.
+        for callbacks in trainer.callbacks.values():
+            callbacks[:] = [
+                callback
+                for callback in callbacks
+                if getattr(callback, "__module__", "")
+                != "ultralytics.utils.callbacks.mlflow"
+            ]
+
+        mlflow.set_tracking_uri(tracking_uri)
+        save_dir = Path(trainer.save_dir)
+        key = yolo_run_key(project_name, save_dir)
+        resolved_name = save_dir.name
+
+        if is_resume:
+            from mlflow.tracking import MlflowClient as RunClient
+
+            run_client = RunClient()
+            existing_run = resolve_mlflow_run(
+                run_client,
+                experiment_id,
+                key,
+                project_name,
+                resolved_name,
+            )
+            mlflow.start_run(run_id=existing_run.info.run_id)
+            state["run_id"] = existing_run.info.run_id
+        else:
+            if run_name is None:
+                raise RuntimeError("Fresh training did not generate a YOLO run name.")
+            if resolved_name != run_name:
+                raise RuntimeError(
+                    f"YOLO selected run directory {save_dir}, expected "
+                    f"{project / run_name}. Refusing to split YOLO and MLflow runs."
+                )
+            if state["run_id"] is None:
+                raise RuntimeError("Fresh training has no pre-created MLflow run.")
+            if mlflow.active_run() is None:
+                mlflow.start_run(run_id=state["run_id"])
+
+        mlflow.set_tag("anpr.yolo_run_key", key)
+        mlflow.set_tag("anpr.yolo_run_name", resolved_name)
+        state["run_key"] = key
+        logger.info(
+            "Tracking YOLO run %s in MLflow run %s",
+            key,
+            state["run_id"],
+        )
+
+    def mark_training_complete(_trainer: Any) -> None:
+        state["training_completed"] = True
+
+    def fail_incomplete_run(_trainer: Any) -> None:
+        if not state["training_completed"] and mlflow.active_run() is not None:
+            mlflow.end_run(status="FAILED")
+
+    model.add_callback("on_pretrain_routine_start", attach_mlflow_run)
+    model.add_callback("on_train_end", mark_training_complete)
+    model.add_callback("teardown", fail_incomplete_run)
+
+    try:
+        if not is_resume:
+            if run_name is None:
+                raise RuntimeError("Fresh training did not generate a YOLO run name.")
+            active_run = mlflow.start_run(
+                experiment_id=experiment_id,
+                run_name=run_name,
+            )
+            state["run_id"] = active_run.info.run_id
+            mlflow.log_params(
+                {
+                    "project": project_name,
+                    "name": run_name,
+                    "model": str(config.yolo.model),
+                    "data": str(config.yolo.train.data),
+                    "epochs": config.yolo.train.get("epochs", ""),
+                    "image_size": config.yolo.train.get("imgsz", ""),
+                    "batch": config.yolo.train.get("batch", ""),
+                    "device": str(config.yolo.train.get("device", "")),
+                }
+            )
+            mlflow.log_artifact(str(config_path), artifact_path="config")
+            data_path = Path(str(config.yolo.train.data))
+            if data_path.is_file():
+                mlflow.log_artifact(str(data_path), artifact_path="config")
+
+        logger.info("Starting training with YOLO options: %s", training_options)
+        training_results = model.train(**training_options)
+        if state["run_id"] is None:
+            run_dir = Path(model.trainer.save_dir)
+            run_key = yolo_run_key(project_name, run_dir)
+            existing_run = resolve_mlflow_run(
+                client,
+                experiment_id,
+                run_key,
+                project_name,
+                run_dir.name,
+            )
+            mlflow.start_run(run_id=existing_run.info.run_id)
+            state["run_id"] = existing_run.info.run_id
+        if not state["run_id"]:
+            raise RuntimeError("YOLO training did not resolve an MLflow run.")
+        if mlflow.active_run() is not None:
+            mlflow.end_run(status="FINISHED")
+        mlflow.start_run(run_id=state["run_id"])
+
+        final_metrics = scalar_metrics(training_results.results_dict)
+        if final_metrics:
+            mlflow.log_metrics(
+                {f"final/{name}": value for name, value in final_metrics.items()},
+                step=int(model.trainer.epoch) + 1,
+            )
+
+        save_dir = Path(model.trainer.save_dir)
+        results_csv = save_dir / "results.csv"
+        if results_csv.is_file():
+            mlflow.log_artifact(str(results_csv), artifact_path="training")
+
+        best_checkpoint = Path(model.trainer.best)
+        if not best_checkpoint.is_file():
+            raise FileNotFoundError(
+                f"Ultralytics did not produce the best checkpoint: {best_checkpoint}"
+            )
+        mlflow.log_artifact(str(best_checkpoint), artifact_path="weights")
+        mlflow.end_run(status="FINISHED")
+        logger.info(
+            "Training complete; MLflow run %s, best checkpoint: %s",
+            state["run_id"],
+            best_checkpoint,
+        )
+    except Exception:
+        if mlflow.active_run() is not None:
+            mlflow.end_run(status="FAILED")
+        raise
 
 
 if __name__ == "__main__":

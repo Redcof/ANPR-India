@@ -23,8 +23,8 @@ in `~/.fiftyone/config.json`.
 
 ## Run order
 
-Run commands from the repository root. Replace the checkpoint path below with
-the `best.pt` produced by your training run.
+Run commands from the repository root. The configured `yolo.project` is both the
+YOLO output folder and MLflow experiment name.
 
 ### 1. Analyze source annotations
 
@@ -67,28 +67,30 @@ command-line flags. Set the desired epochs, batch, image size, and device in
 that YAML before training. The checked-in config currently uses `epochs: 1`.
 
 ```bash
-python scripts/train.py \
-  --config configs/train_config.yaml \
-  --mlflow-run-name yolo26n-plate
+python scripts/train.py --config configs/train_config.yaml
 ```
 
-Creates the run directory under `india-anpr/` with `weights/best.pt` and
-`results.csv`. MLflow records per-epoch/final metrics and the checkpoint.
+Creates `india-anpr/run-YYYYMMDD-HHMMSS/` with `weights/best.pt` and
+`results.csv`; MLflow uses the same run name. To resume, set `resume: True`
+under `yolo.train`, point `yolo.model` at that run's `weights/last.pt`, and rerun
+this command. Resume attaches to the existing MLflow run; it does not create
+another one.
 
 ### 5. Export and validate TensorRT
 
-Run on the NVIDIA deployment device:
+Replace `RUN_NAME` below with the directory name created in step 4. Run on the
+NVIDIA deployment device:
 
 ```bash
 python scripts/tensorrt_export_validate.py \
-  --model india-anpr/yolo26n-plate/weights/best.pt \
+  --model india-anpr/RUN_NAME/weights/best.pt \
   --data datasets/data.yaml \
   --split test \
   --device 0 \
   --precision fp16 \
   --imgsz 640 \
   --batch 1 \
-  --engine-output india-anpr/yolo26n-plate/weights/best-fp16.engine \
+  --engine-output india-anpr/RUN_NAME/weights/best-fp16.engine \
   --engine-version TensorRT-10 \
   --output reports/tensorrt_validation.json
 ```
@@ -103,18 +105,17 @@ Keep image size and batch consistent with deployment.
 
 ```bash
 python scripts/predict.py \
-  --model india-anpr/yolo26n-plate/weights/best-fp16.engine \
+  --model india-anpr/RUN_NAME/weights/best-fp16.engine \
   --split test \
   --device 0 \
   --ocr-device gpu \
+  --engine-version TensorRT-10 \
   --output reports/predictions-test.json
 ```
 
-Writes one JSON item per detected plate: image path relative to `data/`, box in
-pixel `[x1,y1,x2,y2]` coordinates, OCR text/confidence, detector score, and
-frame latency. No detected plate means no item for that image. Use `--split all`
-to generate predictions for all samples; use that file for FiftyOne attachment,
-not for test-only scoring.
+Writes prediction objects plus run/model metadata to `reports/predictions-test.json`.
+The metadata links evaluation to the training run, including when there are no
+detections. Use `--split all` for FiftyOne attachment; use `--split test` for scoring.
 
 Use `--model <checkpoint.pt>` to run PyTorch instead of TensorRT. For CPU OCR,
 pass `--ocr-device cpu`; `--device cpu` selects CPU detection. `--confidence`
@@ -124,16 +125,18 @@ sets the detector threshold; default is `0.25`.
 
 ```bash
 python scripts/evaluate.py \
+  --config configs/train_config.yaml \
   --data-dir data \
   --manifest-dir datasets/manifests \
   --predictions reports/predictions-test.json \
   --iou-threshold 0.5 \
-  --output reports/evaluation-tensorrt-test.json \
-  --engine-version TensorRT
+  --output reports/evaluation-tensorrt-test.json
 ```
 
-Writes the evaluation JSON and logs aggregate metrics to MLflow (`mlflow.db` by
-default). Open runs with `mlflow ui --backend-store-uri sqlite:///mlflow.db`.
+Writes the evaluation JSON and appends namespaced metrics and the report artifact
+to the matching training MLflow run. Repeated evaluations stay in that run.
+Regenerate older flat prediction files; they do not contain the run identity.
+Open runs with `mlflow ui --backend-store-uri sqlite:///mlflow.db`.
 Do not pass `--fiftyone-dataset` with test-only predictions: the current bridge
 updates every sample in the named dataset.
 
@@ -141,10 +144,11 @@ updates every sample in the named dataset.
 
 ```bash
 python scripts/predict.py \
-  --model india-anpr/yolo26n-plate/weights/best-fp16.engine \
+  --model india-anpr/RUN_NAME/weights/best-fp16.engine \
   --split all \
   --device 0 \
   --ocr-device gpu \
+  --engine-version TensorRT-10 \
   --output reports/predictions-all.json
 
 python scripts/fiftyone_workflow.py add-predictions \
@@ -223,10 +227,10 @@ image even though some images may contain multiple plates.
 | `fiftyone_workflow.py create` | Persistent `india_anpr` database dataset | FiftyOne App and prediction review |
 | `fiftyone_workflow.py add-predictions` | Per-sample OCR fields, candidate tags, saved review-candidate view | Human review in FiftyOne |
 | `export_yolo.py` | `datasets/data.yaml`, `datasets/labels/` | YOLO train and validation |
-| `train.py` | `india-anpr/<run>/weights/best.pt`, `results.csv`, MLflow run | TensorRT export or PyTorch prediction |
+| `train.py` | `india-anpr/<run>/weights/best.pt`, `results.csv`, matching MLflow run | TensorRT export or prediction |
 | `tensorrt_export_validate.py` | `.engine`, `reports/tensorrt_validation.json`, Ultralytics validation outputs | TensorRT deployment and detector comparison |
-| `predict.py` | `reports/predictions-*.json` | `evaluate.py` or FiftyOne attachment |
-| `evaluate.py` | `reports/evaluation-*.json`, MLflow evaluation run | End-to-end comparison |
+| `predict.py` | `reports/predictions-*.json` with YOLO run identity | `evaluate.py` or FiftyOne attachment |
+| `evaluate.py` | `reports/evaluation-*.json`, metrics/report in training MLflow run | End-to-end comparison |
 
 ## Choosing model
 

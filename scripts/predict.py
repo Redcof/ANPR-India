@@ -5,16 +5,58 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+from collections.abc import Mapping
 from pathlib import Path
 from time import perf_counter
 
+from omegaconf import OmegaConf
 from tqdm.auto import tqdm
 
 from anpr.dataset import SPLIT_NAMES, load_split_manifests
 from anpr.logging_config import configure_logging
+from anpr.mlflow_tracking import yolo_run_key
 from anpr.pipeline import ANPRPipeline
 
 logger = logging.getLogger(__name__)
+
+OmegaConf.register_new_resolver(
+    "os.env",
+    lambda key, default=None: os.getenv(key, default),
+    replace=True,
+)
+
+
+def _prediction_run_identity(
+    model_path: Path,
+    project: str,
+    detector: object,
+) -> tuple[str, str]:
+    candidates: list[Path] = []
+    resolved_model = model_path.resolve()
+    if resolved_model.parent.name == "weights":
+        candidates.append(resolved_model.parent.parent)
+
+    overrides = getattr(detector, "overrides", {})
+    if isinstance(overrides, Mapping):
+        save_dir = overrides.get("save_dir")
+        if save_dir:
+            candidates.append(Path(str(save_dir)))
+        run_name = overrides.get("name")
+        run_project = overrides.get("project")
+        if run_name and run_project:
+            candidates.append(Path(str(run_project)) / str(run_name))
+
+    for candidate in candidates:
+        try:
+            return yolo_run_key(project, candidate), candidate.name
+        except ValueError:
+            continue
+    raise ValueError(
+        "Cannot identify the YOLO training run for this model. Use its checkpoint "
+        "or TensorRT engine from <yolo.project>/<run>/weights/, or a checkpoint "
+        "that retains its YOLO training metadata."
+    )
 
 
 def main() -> None:
@@ -23,8 +65,13 @@ def main() -> None:
     parser.add_argument(
         "--model",
         type=Path,
-        default=Path("models/license_plate_detector.pt"),
+        required=True,
         help="Trained YOLO checkpoint (.pt) or TensorRT engine (.engine)",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path("configs/train_config.yaml"),
     )
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument(
@@ -57,6 +104,8 @@ def main() -> None:
     if not args.model.is_file():
         raise FileNotFoundError(f"Model or engine not found: {args.model}")
 
+    config = OmegaConf.load(args.config)
+    project = str(config.yolo.project)
     data_dir = args.data_dir.resolve()
     # loading data
     logger.info(f"Loading data-splits form manifest: '{args.manifest_dir}'...")
@@ -66,14 +115,19 @@ def main() -> None:
         if args.split == "all"
         else splits[args.split]
     )
-    logger.info(f"Loading end-to-end pipeline...")
+    logger.info("Loading end-to-end pipeline...")
     pipeline = ANPRPipeline(plate_model=args.model)
     pipeline.load_ocr(gpu=args.ocr_device == "gpu")
+    run_key, run_name = _prediction_run_identity(
+        args.model,
+        project,
+        pipeline.plate_detector,
+    )
     model_version = args.model_version or args.model.stem
     engine_version = args.engine_version
 
     predictions: list[dict[str, object]] = []
-    logger.info(f"Prediction inprogress...")
+    logger.info("Prediction inprogress...")
     for record in tqdm(records, desc=f"Predicting {args.split}", unit="image"):
         start = perf_counter()
         results = pipeline.predict(
@@ -100,7 +154,20 @@ def main() -> None:
             )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(predictions, indent=2) + "\n", encoding="utf-8")
+    payload = {
+        "metadata": {
+            "yolo_run_key": run_key,
+            "run_name": run_name,
+            "model_version": model_version,
+            "engine_version": engine_version,
+            "confidence_threshold": args.confidence,
+        },
+        "predictions": predictions,
+    }
+    args.output.write_text(
+        json.dumps(payload, indent=2) + "\n",
+        encoding="utf-8",
+    )
     logger.info(
         "Wrote %d plate predictions from %d images to %s",
         len(predictions),

@@ -1,4 +1,5 @@
 yolo:
+  project: india-anpr
   model: ./models/yolo26n.pt
   train:   
     data: datasets/data.yaml
@@ -10,4 +11,3 @@ yolo:
 
 mlflow:
   tracking_uri: sqlite:///mlflow.db
-  experiment_name: india-anpr

@@ -13,7 +13,11 @@ from PIL import Image
 from tqdm.auto import tqdm
 
 from .dataset import DatasetRecord, classify_layout
-from .evaluation import character_accuracy, normalize_plate
+from .evaluation import (
+    character_accuracy,
+    normalize_plate,
+    parse_prediction_payload,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +126,9 @@ def add_prediction_results(
         ) from exc
 
     dataset = fo.load_dataset(dataset_name)
-    predictions = json.loads(predictions_path.read_text(encoding="utf-8"))
+    predictions, _ = parse_prediction_payload(
+        json.loads(predictions_path.read_text(encoding="utf-8"))
+    )
     samples = list(dataset)
     sample_by_path: dict[str, Any] = {}
     sample_ids_by_suffix: dict[str, set[Any]] = defaultdict(set)
