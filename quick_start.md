@@ -32,3 +32,21 @@ python scripts/predict.py --model trt_export/license_plate_detector-fp16.engine 
 ```bash
 python scripts/evaluate.py --data-dir data --manifest-dir datasets/manifests --predictions reports/predictions-all.json --iou-threshold 0.5 --output reports/evaluation-tensorrt-all.json --engine-version TensorRT
 ```
+
+
+```bash
+python scripts/train.py --config configs/train_config.yaml
+ 
+python scripts/tensorrt_export_validate.py --model runs/detect/india-anpr/train-7/weights/best.pt --data datasets/data.yaml --split test --device 0  --precision fp16 --imgsz 640 --batch 1 --engine-output runs/detect/india-anpr/train-7/weights/best-fp16.engine --engine-version TensorRT-10 --output reports/tensorrt_validation-test.json
+
+python scripts/predict.py --model runs/detect/india-anpr/train-7/weights/best-fp16.engine --split all --device 0  --ocr-device gpu --engine-version TensorRT-10 --output reports/predictions-all.json
+
+python scripts/evaluate.py --config configs/train_config.yaml --data-dir data --manifest-dir datasets/manifests --predictions reports/predictions-all.json --iou-threshold 0.5 --output reports/evaluation-tensorrt-all.json
+
+python scripts/fiftyone_workflow.py add-predictions --dataset-name india_anpr --predictions reports/predictions-all.json 
+
+python scripts/fiftyone_workflow.py summary --dataset-name india_anpr
+
+python scripts/fiftyone_workflow.py app --dataset-name india_anpr
+
+```

@@ -29,7 +29,7 @@ OmegaConf.register_new_resolver(
 
 def _prediction_run_identity(
     model_path: Path,
-    project: str,
+    project: str | Path,
     detector: object,
 ) -> tuple[str, str]:
     candidates: list[Path] = []
@@ -105,7 +105,9 @@ def main() -> None:
         raise FileNotFoundError(f"Model or engine not found: {args.model}")
 
     config = OmegaConf.load(args.config)
-    project = str(config.yolo.project)
+    project_name = str(config.yolo.project)
+    yolo_run = Path("runs/detect")
+    project = yolo_run / Path(project_name)
     data_dir = args.data_dir.resolve()
     # loading data
     logger.info(f"Loading data-splits form manifest: '{args.manifest_dir}'...")
@@ -118,6 +120,7 @@ def main() -> None:
     logger.info("Loading end-to-end pipeline...")
     pipeline = ANPRPipeline(plate_model=args.model)
     pipeline.load_ocr(gpu=args.ocr_device == "gpu")
+
     run_key, run_name = _prediction_run_identity(
         args.model,
         project,

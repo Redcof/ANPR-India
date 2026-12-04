@@ -1,0 +1,25 @@
+{
+  "checkpoint": "runs/detect/india-anpr/train-7/weights/best.pt",
+  "engine": "runs/detect/india-anpr/train-7/weights/best-fp16.engine",
+  "data": "datasets/data.yaml",
+  "split": "test",
+  "imgsz": 640,
+  "batch": 1,
+  "device": "0",
+  "precision": "fp16",
+  "engine_version": "TensorRT-10",
+  "metrics": {
+    "metrics/precision(B)": 0.9864842093943853,
+    "metrics/recall(B)": 0.9831932773109243,
+    "metrics/mAP50(B)": 0.9876653481223838,
+    "metrics/mAP50-95(B)": 0.79046542212269,
+    "fitness": 0.79046542212269
+  },
+  "speed_ms_per_image": {
+    "preprocess": 1.26798150000361,
+    "inference": 3.232634466441305,
+    "loss": 0.0076506721827264155,
+    "postprocess": 2.2849670840361735
+  },
+  "results_dir": "/mnt/c/Users/dndlssardar/Documents/Projects/ANPR-India/runs/detect/val"
+}
