@@ -7,6 +7,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Any
+from datetime import datetime
 
 from anpr.logging_config import configure_logging
 from anpr.mlflow_tracking import scalar_metrics
@@ -33,7 +34,9 @@ def main() -> None:
         "--experiment-name",
         default=os.environ.get("MLFLOW_EXPERIMENT_NAME", "india-anpr"),
     )
-    parser.add_argument("--run-name", default=None)
+    now = datetime.now()
+    formatted = now.strftime("%Y%m%d-%H%M%S")
+    parser.add_argument("--run-name", default=f"run-{formatted}")
     args = parser.parse_args()
 
     try:
