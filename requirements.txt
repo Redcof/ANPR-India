@@ -9,11 +9,12 @@ easyocr>=1.7
 fiftyone
 mlflow>=2.13,<4
 omegaconf
-# runtime
+# Runtime RTX A4000 CUDA Version: 13.2 (yours may change)
 onnx>=1.12.0,<2.0.0
 onnxruntime-gpu[cuda]
 onnxslim>=0.1.82
 tensorrt-cu13>=7.0.0,!=10.2.0
+nvidia-modelopt[onnx]>=0.44
 # dev deps
 pre-commit
 coverage

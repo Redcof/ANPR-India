@@ -32,7 +32,7 @@ def main() -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("reports/tensorrt_validation.json"),
+        default=Path("reports/tensorrt_validation_test.json"),
     )
     args = parser.parse_args()
 
@@ -50,18 +50,24 @@ def main() -> None:
         raise SystemExit(
             "Install project dependencies with: uv pip install -r requirements.txt"
         ) from exc
+    engine_output = args.engine_output
 
     half = args.precision == "fp16"
     checkpoint = YOLO(str(args.model))
-    engine_path = Path(
-        checkpoint.export(
-            format="engine",
-            imgsz=args.imgsz,
-            batch=args.batch,
-            half=half,
-            device=args.device,
+    if not engine_output.exists():
+        # create engine file if not exists
+        engine_path = Path(
+            checkpoint.export(
+                format="engine",
+                imgsz=args.imgsz,
+                batch=args.batch,
+                half=half,
+                device=args.device,
+            )
         )
-    )
+    else:
+        # reuse if exists
+        engine_path = engine_output
     if args.engine_output is not None:
         engine_output = args.engine_output
         if engine_output.exists() and engine_output.resolve() != engine_path.resolve():
@@ -71,7 +77,9 @@ def main() -> None:
             shutil.move(str(engine_path), str(engine_output))
         engine_path = engine_output
 
+    # load engine file
     engine = YOLO(str(engine_path))
+    # perform prediction
     metrics = engine.val(
         data=str(args.data),
         split=args.split,

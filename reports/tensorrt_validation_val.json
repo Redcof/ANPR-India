@@ -1,0 +1,25 @@
+{
+  "checkpoint": "models/license_plate_detector.pt",
+  "engine": "trt_export/license_plate_detector-fp16.engine",
+  "data": "datasets/data.yaml",
+  "split": "val",
+  "imgsz": 640,
+  "batch": 1,
+  "device": "0",
+  "precision": "fp16",
+  "engine_version": "TensorRT-10",
+  "metrics": {
+    "metrics/precision(B)": 0.9339594371266277,
+    "metrics/recall(B)": 0.9448135539805153,
+    "metrics/mAP50(B)": 0.9246796920842862,
+    "metrics/mAP50-95(B)": 0.3220355516419645,
+    "fitness": 0.3220355516419645
+  },
+  "speed_ms_per_image": {
+    "preprocess": 0.935259703644444,
+    "inference": 2.017916115570112,
+    "loss": 0.0055249221209379374,
+    "postprocess": 1.352535748208409
+  },
+  "results_dir": "/mnt/c/Users/dndlssardar/Documents/Projects/ANPR-India/runs/detect/val-6"
+}
