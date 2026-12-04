@@ -29,6 +29,14 @@
             "args": "app"
         },
         {
+            "name": "Run: Train",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}scripts/train.py",
+            "console": "integratedTerminal",
+            // "args": "app"
+        },
+        {
             "name": "Run: ocr",
             "type": "debugpy",
             "request": "launch",

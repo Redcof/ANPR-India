@@ -8,5 +8,8 @@ ultralytics>=8.3
 easyocr>=1.7
 fiftyone
 mlflow>=2.13,<4
+omegaconf
+
+# dev deps
 pre-commit
 coverage
