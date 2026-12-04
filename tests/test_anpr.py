@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import json
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
+
+import numpy as np
 
 from anpr.dataset import (
     DatasetRecord,
@@ -25,6 +31,7 @@ from anpr.evaluation import (
 )
 from anpr.fiftyone_bridge import add_prediction_results
 from anpr.mlflow_tracking import scalar_metrics
+from anpr.pipeline import ANPRPipeline
 
 
 class DatasetTests(unittest.TestCase):
@@ -365,6 +372,120 @@ class EvaluationTests(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "FiftyOne"),
             ):
                 add_prediction_results("india_anpr", predictions)
+
+    def test_pipeline_returns_blank_ocr_and_detector_score_for_no_read(self) -> None:
+        class FakeYOLO:
+            def __init__(self, _model_path: str) -> None:
+                self.predict_kwargs = None
+
+            def predict(self, **kwargs):
+                self.predict_kwargs = kwargs
+                box = SimpleNamespace(
+                    xyxy=np.array([[1, 2, 10, 8]]),
+                    conf=np.array([0.87]),
+                )
+                result = SimpleNamespace(
+                    orig_img=np.zeros((20, 30, 3), dtype=np.uint8),
+                    boxes=[box],
+                )
+                return [result]
+
+        fake_ultralytics = types.ModuleType("ultralytics")
+        fake_ultralytics.YOLO = FakeYOLO
+        with patch.dict(sys.modules, {"ultralytics": fake_ultralytics}):
+            pipeline = ANPRPipeline("fake.pt")
+        pipeline.ocr = SimpleNamespace(readtext=lambda *_args, **_kwargs: [])
+
+        results = pipeline.predict(
+            "image.jpg",
+            confidence_threshold=0.3,
+            device="cpu",
+        )
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].text, "")
+        self.assertEqual(results[0].confidence, 0.0)
+        self.assertEqual(results[0].detection_score, 0.87)
+        self.assertEqual(pipeline.plate_detector.predict_kwargs["conf"], 0.3)
+        self.assertEqual(pipeline.plate_detector.predict_kwargs["device"], "cpu")
+
+    def test_fiftyone_bridge_does_not_assign_hard_case_automatically(self) -> None:
+        class FakeSample:
+            def __init__(self, filepath: Path) -> None:
+                self.filepath = str(filepath)
+                self.id = "sample-id"
+                self.plate_text = "MH12AB1234"
+                self.layout = "one_line"
+                self.metadata = SimpleNamespace(width=100, height=100)
+                self.tags = []
+                self.fields = {}
+
+            def get_field(self, name: str):
+                return getattr(self, name)
+
+            def __setitem__(self, name: str, value) -> None:
+                self.fields[name] = value
+
+            def save(self) -> None:
+                pass
+
+        class FakeDataset(list):
+            def __init__(self, sample: FakeSample) -> None:
+                super().__init__([sample])
+                self.saved_view = None
+
+            def select(self, sample_ids):
+                return sample_ids
+
+            def save_view(self, name, view) -> None:
+                self.saved_view = (name, view)
+
+            def save(self) -> None:
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            image = root / "data" / "images" / "test.jpg"
+            sample = FakeSample(image)
+            dataset = FakeDataset(sample)
+            predictions_path = root / "predictions.json"
+            predictions_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "image": "images/test.jpg",
+                            "text": "WRONG",
+                            "confidence": 0.9,
+                            "detection_score": 0.8,
+                            "box": [0, 0, 20, 10],
+                        },
+                        {
+                            "image": "images/test.jpg",
+                            "text": "MH12AB1234",
+                            "confidence": 0.9,
+                            "detection_score": 0.2,
+                            "box": [0, 0, 20, 10],
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            fake_fiftyone = types.ModuleType("fiftyone")
+            fake_fiftyone.load_dataset = lambda _name: dataset
+            fake_fiftyone.Detection = lambda **kwargs: SimpleNamespace(**kwargs)
+            fake_fiftyone.Detections = lambda **kwargs: SimpleNamespace(**kwargs)
+            with patch.dict(sys.modules, {"fiftyone": fake_fiftyone}):
+                metrics = add_prediction_results("india_anpr", predictions_path)
+
+        self.assertNotIn("hard_case", sample.tags)
+        self.assertIn("ocr_error", sample.tags)
+        self.assertEqual(sample.fields["ocr_text"], "WRONG")
+        self.assertFalse(sample.fields["ocr_exact_match"])
+        self.assertEqual(
+            dataset.saved_view,
+            ("india_anpr_review_candidates", ["sample-id"]),
+        )
+        self.assertEqual(metrics["review_candidate_count"], 1)
 
     def test_mlflow_metrics_include_only_finite_numeric_scalars(self) -> None:
         metrics = scalar_metrics(

@@ -27,6 +27,7 @@ class PlateResult:
     text: str
     confidence: float
     box: tuple[int, int, int, int]
+    detection_score: float = 0.0
 
 
 class ANPRPipeline:
@@ -106,7 +107,7 @@ class ANPRPipeline:
 
         return inpn.normalize("".join(parts)), scores
 
-    def ocr_text(self, crop):
+    def ocr_text(self, crop) -> tuple[str, float] | None:
         ocr_output = self.ocr.readtext(
             crop,
             detail=1,
@@ -121,13 +122,23 @@ class ANPRPipeline:
         confidence = sum(scores) / len(scores) if scores else 0.0
         return text, confidence
 
-    def predict(self, image_path: str | Path) -> list[PlateResult]:
+    def predict(
+        self,
+        image_path: str | Path,
+        *,
+        confidence_threshold: float = 0.25,
+        device: str | int | None = None,
+        show: bool = False,
+    ) -> list[PlateResult]:
         """Run plate detection and OCR for an image."""
         if self.ocr is None:
             self.load_ocr()
         results: list[PlateResult] = []
         for detection in self.plate_detector.predict(
-            source=str(image_path), verbose=False
+            source=str(image_path),
+            verbose=False,
+            conf=confidence_threshold,
+            device=device,
         ):
             # Reuse the array Ultralytics already decoded: no second decode, and
             # box coordinates are guaranteed to match this exact array.
@@ -141,14 +152,24 @@ class ANPRPipeline:
                     continue
                 crop = image[y1:y2, x1:x2].copy()
                 # convert to binary
-                gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+                gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
                 _, binary = cv2.threshold(gray, 127, 255, cv2.THRESH_BINARY_INV)
-                cv2.imshow("crop", crop)
-                cv2.imshow("gray", gray)
-                cv2.imshow("binary", binary)
+                if show:
+                    cv2.imshow("crop", crop)
+                    cv2.imshow("gray", gray)
+                    cv2.imshow("binary", binary)
+                    cv2.waitKey(1)
                 # extract text
-                text, confidence = self.ocr_text(binary)
-                results.append(PlateResult(text, confidence, (x1, y1, x2, y2)))
+                ocr_result = self.ocr_text(binary)
+                text, confidence = ocr_result if ocr_result is not None else ("", 0.0)
+                results.append(
+                    PlateResult(
+                        text,
+                        confidence,
+                        (x1, y1, x2, y2),
+                        float(box.conf[0].item()),
+                    )
+                )
         return results
 
 
@@ -163,10 +184,11 @@ if __name__ == "__main__":
     sample = dataset["6b1039e74ead58e158469e75"]
     print(sample.filepath)
 
-    r = p.predict(sample.filepath)
+    r = p.predict(sample.filepath, show=True)
     print(sample.plate_text, r)
 
     cv2.waitKey(0)
+    cv2.destroyAllWindows()
     cv2.destroyAllWindows()
 
     """

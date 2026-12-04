@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
+from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 from PIL import Image
 from tqdm.auto import tqdm
@@ -14,6 +16,13 @@ from .dataset import DatasetRecord, classify_layout
 from .evaluation import character_accuracy, normalize_plate
 
 logger = logging.getLogger(__name__)
+
+
+def _prediction_detection_score(prediction: dict) -> float:
+    score = prediction.get("detection_score")
+    if score is None:
+        score = prediction.get("confidence", 0.0)
+    return float(score)
 
 
 def create_dataset(
@@ -104,7 +113,7 @@ def add_prediction_results(
     dataset_name: str,
     predictions_path: Path,
 ) -> dict[str, float | int]:
-    """Attach OCR predictions and hard-case tags to a FiftyOne dataset."""
+    """Attach predictions and review-candidate tags to a FiftyOne dataset."""
     try:
         import fiftyone as fo
     except ImportError as exc:
@@ -114,36 +123,60 @@ def add_prediction_results(
 
     dataset = fo.load_dataset(dataset_name)
     predictions = json.loads(predictions_path.read_text(encoding="utf-8"))
-    predictions_by_file: dict[str, list[dict]] = {}
+    samples = list(dataset)
+    sample_by_path: dict[str, Any] = {}
+    sample_ids_by_suffix: dict[str, set[Any]] = defaultdict(set)
+    for sample in samples:
+        sample_path = Path(sample.filepath).resolve()
+        sample_by_path[str(sample_path)] = sample
+        parts = sample_path.parts
+        for index in range(len(parts)):
+            sample_ids_by_suffix[Path(*parts[index:]).as_posix()].add(sample.id)
+    samples_by_id: dict[Any, Any] = {sample.id: sample for sample in samples}
+    predictions_by_sample: dict[Any, list[dict]] = defaultdict(list)
+
     for prediction in tqdm(
         predictions,
         desc="Indexing predictions",
         unit="prediction",
     ):
-        file_name = Path(str(prediction["image"])).name
-        predictions_by_file.setdefault(file_name, []).append(prediction)
+        image = Path(str(prediction["image"]).replace("\\", "/"))
+        if image.is_absolute():
+            matched_sample = sample_by_path.get(str(image.resolve()))
+        else:
+            suffix = image.as_posix().removeprefix("./")
+            matching_ids = sample_ids_by_suffix.get(suffix, set())
+            if not matching_ids:
+                matching_ids = sample_ids_by_suffix.get(image.name, set())
+            if len(matching_ids) > 1:
+                raise ValueError(
+                    f"Prediction path is ambiguous in FiftyOne dataset: {image}"
+                )
+            matched_sample = (
+                samples_by_id[next(iter(matching_ids))] if matching_ids else None
+            )
+        if matched_sample is None:
+            raise ValueError(
+                f"Prediction image does not match a FiftyOne sample: "
+                f"{prediction['image']}"
+            )
+        predictions_by_sample[matched_sample.id].append(prediction)
 
     exact_count = 0
     character_scores: list[float] = []
-    hard_case_ids: list[str] = []
+    review_candidate_ids: list[Any] = []
 
     for sample in tqdm(
-        dataset,
-        total=len(dataset),
+        samples,
+        total=len(samples),
         desc="Analyzing FiftyOne samples",
         unit="image",
     ):
         expected = str(sample.get_field("plate_text"))
-        prediction_items = predictions_by_file.get(
-            Path(sample.filepath).name,
-            [],
-        )
+        prediction_items = predictions_by_sample.get(sample.id, [])
         best_prediction = max(
             prediction_items,
-            key=lambda prediction: character_accuracy(
-                expected,
-                "" if prediction.get("text") is None else str(prediction["text"]),
-            ),
+            key=_prediction_detection_score,
             default=None,
         )
         detections = []
@@ -193,38 +226,38 @@ def add_prediction_results(
                             max(0.0, (x2 - x1) / width),
                             max(0.0, (y2 - y1) / height),
                         ],
-                        confidence=float(
-                            prediction.get("detection_score", prediction_confidence)
-                        ),
+                        confidence=_prediction_detection_score(prediction),
                         ocr_text=prediction_text,
                         ocr_confidence=prediction_confidence,
                     )
                 )
 
-        if detections:
-            sample["predictions"] = fo.Detections(detections=detections)
+        sample["predictions"] = fo.Detections(detections=detections)
 
-        hard = not prediction_items or confidence < 0.5 or not is_exact
-        if hard:
-            sample.tags.append("hard_case")
-            if not prediction_items:
-                sample.tags.append("missing_prediction")
-            elif confidence < 0.5:
-                sample.tags.append("low_confidence")
-            if prediction_items and not is_exact:
-                sample.tags.append("ocr_error")
-            hard_case_ids.append(sample.id)
+        sample.tags = [
+            tag
+            for tag in sample.tags
+            if tag not in {"missing_prediction", "low_confidence", "ocr_error"}
+        ]
+        if not prediction_items:
+            sample.tags.append("missing_prediction")
+        if prediction_items and confidence < 0.5:
+            sample.tags.append("low_confidence")
+        if prediction_items and not is_exact:
+            sample.tags.append("ocr_error")
+        if not prediction_items or confidence < 0.5 or not is_exact:
+            review_candidate_ids.append(sample.id)
         sample.save()
 
-    hard_view = dataset.select(hard_case_ids)
-    dataset.save_view(f"{dataset_name}_hard_cases", hard_view)
+    review_view = dataset.select(review_candidate_ids)
+    dataset.save_view(f"{dataset_name}_review_candidates", review_view)
     dataset.save()
 
     count = len(character_scores)
     return {
         "exact_match_accuracy": exact_count / count if count else 0.0,
         "mean_character_accuracy": (sum(character_scores) / count if count else 0.0),
-        "hard_case_count": len(hard_case_ids),
+        "review_candidate_count": len(review_candidate_ids),
     }
 
 
