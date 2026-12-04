@@ -12,3 +12,4 @@ __pycache__
 src/india_anpr.egg-info
 NUL
 runs
+/datasets
