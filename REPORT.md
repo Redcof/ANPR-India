@@ -329,7 +329,11 @@ flowchart TD
 - **Docstring:** Handwritten code are well documented
 - **Coding standard:** Dedicated `CLI` scripts for all core activities (data-prep, training, tuning, prediction, evaluation etc.) resides in `./scripts` which executes actual business logic resides in `./src/anpr` module.  As of now we may experience repetation of certain code blocks. Refer [`README.md >`](README.md) for further details.
 - **Test cases:** A total of `61 test` cases are available though, we could never be able to focus on `code-coverage` and `profiling`.
-- **Code:** 
+- **Code:** https://github.com/Redcof/ANPR-India
+
+# License Cost
+- **YOLO License:** YOLO project under AGPL-3.0 requires **Ultralytics Enterprise License** with custom pricing based on company size and use case.
+- **EasyOCR License** EasyOCR is completely free ($0) for industrial and commercial usage under the permissive Apache License 2.0.
 
 
 # References
