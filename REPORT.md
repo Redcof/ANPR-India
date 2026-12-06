@@ -14,9 +14,19 @@ This dataset contains vehicle images in different conditions.
 # Model and Architecture
 
 ## YOLO26n
-- We have choosen `YOLO26n` with `2.4M` parameter for plate detection
-- `YOLO26n` performs `5.4B FLOPS` is suitable for multi-Stream inference on NVIDIA orin nx (capable of `5.3 FP32 TFLOPS`) https://forums.developer.nvidia.com/t/jetson-series-tops-mean-in-flops-or-ints/272948
-- NMS-free end-to-end + DFL removed, eliminates further CPU NMS bottlenecks
+- We have choosen `YOLO26n` with `2.4M` parameter for plate detection [\[arxiv.org/abs/2606.03748\]](https://arxiv.org/abs/2606.03748)
+- Distributed Focal Loss  was replaced by simple box regression loss with L1, thus reducing parameter count and FLOPS
+- NMS-free end-to-end eliminates further CPU NMS bottlenecks
+- `YOLO26n`, performs `5.4B FLOPS`, is suitable for multi-stream inference on NVIDIA orin nx (capable of `5.3 FP32 TFLOPS`)
+<img src="doc/yolo26_bm.png" alt="Alt text" width="600"><br/>
+<img src="doc/coco-metric.png" alt="Alt text" width="600"><br/>
+
+References: [\[YOLO26 Paper\]](https://arxiv.org/abs/2606.03748),
+[\[Orin NX Data Sheet\]](https://developer.download.nvidia.com/assets/embedded/secure/jetson/orin_nx/docs/Jetson-Orin-NX-Series-Modules-Datasheet_DS-10712-001_v1.7.pdf?t=eyJscyI6ImdzZW8iLCJsc2QiOiJodHRwczovL3d3dy5nb29nbGUuY29tLyJ9&__token__=exp=1796537672~hmac=559ea120cc65d6f75e2751da4b115e83d2437c3cdc371ab584885e791872fdaa)
+
+
+
+
 
 
 ## OCR Model
